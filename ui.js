@@ -1,0 +1,280 @@
+// واجهة «من الصفر» على الخريطة الحقيقية
+const G = window.Game, B = G.B, C = GRID.C, MW = 3732, MH = 3336, $ = id => document.getElementById(id);
+const COL = { me:'#1f5f8f', r1:'#a8281c', r2:'#4c7a2c', r3:'#6f3d86', r4:'#c07a10' }, title = w => w === 'me' ? 'أنت' : `${B.TYPE[s[w].type].name} (${B.REGION[s[w].region].name})`;
+let level = 'easy';
+const KEY = 'fromzero1', RS = 4, reg = k => k === 'oman' ? 'coast' : k;
+const LANDS = { sand:'رمل', oasis:'واحة', grass:'مرعى', clay:'طين' }, LOADC = { dates:'#8a4a22', wool:'#f0e4c8', clay:'#b5653d', syrup:'#5a2a12', sadu:'#a8392a', pottery:'#2f6d7a', incense:'#e6d3a0', perfume:'#6f3d86' };
+const c = $('c'), g = c.getContext('2d'), img = new Image(), HOME = () => innerWidth < 820 ? 1.2 : 1.6;   // HOME تكبير المدينة: المباني لازم تبين كبيرة على الجوال
+let s, tool = null, picked = null, paused = false, speed = 1, D = 1, z = 1, cx = MW/2, cy = MH/2, fly = null, note = '', noteT = 0, hover = -1, roads = [], valid = null, dirty = true, ended = false;
+const center = i => [(i % B.W + .5) * C, (Math.floor(i / B.W) + .5) * C], idx = ([x, y]) => y * B.W + x;
+const load = () => { try { const t = localStorage.getItem(KEY); return t ? G.unpack(t) : null; } catch { return null; } };
+const save = () => { try { localStorage.setItem(KEY, G.pack(s)); } catch {} };
+// لحظة الانتقال: موجة تطلع من العاصمة، واللي وصلته تحوّل. waveR نصف قطرها على الخريطة
+let trans = null, waveR = 0;
+const fromCap = i => { const [a, b] = center(i), [x, y] = center(idx(s.me.capital)); return Math.hypot(a-x, b-y); };
+const look = (who, i) => s[who].era > 1 && !(trans && who === 'me' && (i === undefined || fromCap(i) >= waveR)) ? 2 : s[who].pop >= 14 ? 1 : 0;   // الشكل يكبر قبل ما يتغير العصر
+const say = t => { note = t || ''; noteT = performance.now() + 4500; };
+
+// رسومات تنحفظ مرة وحدة
+const SP = {};
+function sprite(key, w, h, ox, oy, f) { if (!SP[key]) { const o = document.createElement('canvas'); o.width = w*RS; o.height = h*RS; const x = o.getContext('2d'); x.scale(RS, RS); x.translate(ox, oy); f(x); SP[key] = { o, w, h, ox, oy }; } return SP[key]; }
+// مودلات ثلاثية الأبعاد (look/models.js): لكل المناطق (بادئة بالاسم). إذا ما تحمّلت الصورة يرجع للرسم العادي
+const PRE = { najd:'', yemen:'y', iraq:'iraq_', nile:'nile_', sham:'sham_', oman:'oman_', coast:'hejaz_' }, own = (r, n) => MODELS[PRE[r]+n] ? PRE[r]+n : n;   // اللي ما له نسخة خاصة ياخذ نسخة نجد
+// كل مودل ملف لحاله، وينزل أول ما نحتاجه (want): منطقتك أول، ومناطق المنافسين إذا رحت لها
+let open = 0;
+const want = q => q.job || (open++, q.job = (async () => { const im = new Image(); im.src = q.src; try { await im.decode(); } catch { q.bad = true; return; } finally { if (!--open) document.body.dataset.all = 1; } const mk = f => { const o = document.createElement('canvas'); o.width = Math.ceil(im.width*f); o.height = Math.ceil(im.height*f); const x = o.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, o.width, o.height); return o; }; q.o = mk(1); q.half = mk(.5); q.q4 = mk(.25); })());
+const NONE = { o:null }, model = (n, m) => { const q = MODELS[n]; if (!q || q.bad) return null; if (!q.o) { want(q); delete document.body.dataset.all; return NONE; } const k = 'm'+n; return SP[k] || (SP[k] = { o:q.o, half:q.half, q4:q.q4, w:q.w/m, h:q.h/m, ox:q.ox/m, oy:q.oy/m }); };
+// قبل أول رسمة: الأرض والخيام والمتحركات. بعدها مباني منطقتك كلها بالخلفية
+const BASE = ['oasis0','oasis1','grass0','grass1','clay0','clay1','stones0','stones1','stones2','bush0','bush1','acacia','cap0'];
+const loadModels = list => Promise.all(list.map(want));
+const prefetch = r => { const P = PRE[r], L = Object.keys(MODELS).filter(n => P ? n.startsWith(P) && (P !== 'y' || n[0] === 'y') : !/^y|_/.test(n)); return loadModels([...L.filter(n => !/2/.test(n)), 'house0', 'farm1', 'pasture1', 'pit1', 'well1', 'lamp0'].map(n => MODELS[n] || MODELS[own(r, n)])).then(() => loadModels([...L, 'farm2', 'pasture2', 'pit2', 'well2'].map(n => MODELS[n]))); };
+const put = (p, x, y, m) => p.o && g.drawImage(p.half ? (z*D*m*p.w < p.q4.width ? p.q4 : z*D*m*p.w < p.half.width ? p.half : p.o) : p.o, x - p.ox*m, y - p.oy*m, p.w*m, p.h*m);
+const bldModel = (t, r, e) => model(own(r, t + (t === 'house' ? e : Math.max(MODELS[t+1] ? 1 : 2, e))), 1.45);
+const bld = (t, r, e) => r in PRE && bldModel(t, r, e) || sprite('b'+t+r+e, 44, 40, 20, 24, h => drawBuilding(h, t, r, e));
+const cap = (r, e, l = 0) => r in PRE && model(own(r, e > 1 ? 'cap2'+l : 'cap'+e), [1.5, 1.4, 1.12][e]) || sprite('c'+r+e+l, 128, 112, 62, 78, h => { if (e > 1 && l) drawPalace(h, reg(r), l); drawTown(h, reg(r), e); });
+// جمل أو سفينة: الاتجاه من الحركة، والخطوة من الوقت، والحمل يتلون بلون البضاعة
+const TINT = {};
+function tinted(col) { if (TINT[col]) return TINT[col]; const L = ACTORS.load.o, M = ACTORS.mask.o, mk = () => { const o = document.createElement('canvas'); o.width = L.width; o.height = L.height; return o; }, a = mk(), b = mk(), x = a.getContext('2d'), y = b.getContext('2d');
+  x.drawImage(L, 0, 0); x.globalCompositeOperation = 'multiply'; x.fillStyle = col; x.fillRect(0, 0, a.width, a.height); x.globalCompositeOperation = 'destination-in'; x.drawImage(M, 0, 0); y.drawImage(L, 0, 0); y.drawImage(a, 0, 0); return TINT[col] = b; }
+function actor(kind, x, y, dx, dy, t, u, col) { const q = ACTORS[kind]; if (!q.o || !ACTORS.load.o || !ACTORS.mask.o) return false; const o = col ? tinted(col) : q.o, d = Math.round(Math.atan2(dy, dx)/(Math.PI/4)) & 7, k = Math.floor(t*9) % q.n, m = u/q.px; g.drawImage(o, k*q.s, d*q.s, q.s, q.s, x - q.ox*m, y - q.oy*m, q.s*m, q.s*m); return true; }
+const mark = (l, i) => model(l + i%2, 1.45) || sprite('l'+l+i, 34, 32, 16, 19, h => landMark(h, l, i));
+
+const minZ = () => Math.max(innerWidth/MW, innerHeight/MH);
+function clamp() { z = Math.max(minZ(), Math.min(2.6, z)); const w = innerWidth/2/z, h = innerHeight/2/z; cx = Math.max(w, Math.min(MW-w, cx)); cy = Math.max(h, Math.min(MH-h, cy)); }
+// الدقة: دقة الشاشة كاملة (لين 3x). إذا الجهاز ما لحق ننزّل الأرض أول ثم الكل، ونرجع نرفع إذا ارتاح
+let ease = 0; const EASE = [[1, 1], [.75, 1], [.6, .8], [.5, .67]];
+function size() { const d = Math.min(3, devicePixelRatio||1), [a, b] = EASE[ease]; D = Math.max(1, d*b); c.width = Math.round(innerWidth*D); c.height = Math.round(innerHeight*D); Ground.size(Math.round(innerWidth*Math.max(1, d*a)), Math.round(innerHeight*Math.max(1, d*a))); clamp(); }
+let fT = 0, fN = 0, fSum = 0, was = 0, lock = false;
+function pace(ms) { const d = ms - fT; fT = ms; if (lock || d > 200 || d <= 0) return; fSum += d; if (++fN < 45) return; const a = fSum/fN; fN = fSum = 0;
+  if (was && a > was*.88) { ease--; lock = true; size(); return; }   // التنزيل ما فاد (مثل وضع توفير البطارية): رجّع الدقة
+  was = 0; if (a > 27 && ease < 3) { was = a; ease++; size(); } }
+function flyTo(x, y, zz) { fly = { a:[cx,cy,z], b:[x,y,zz], t:performance.now() }; }
+const goHome = () => { const [x, y] = center(idx(s.me.capital)); flyTo(x, y + 20, HOME()); };
+const toCell = (px, py) => { const x = Math.floor((cx + (px - innerWidth/2)/z)/C), y = Math.floor((cy + (py - innerHeight/2)/z)/C); return x < 0 || y < 0 || x >= B.W || y >= B.H ? -1 : y*B.W + x; };
+
+function recompute() { // بعد أي تغيير بالمباني
+  dirty = false; dirtyN++; roads = [];
+  for (const who of G.all(s)) { if (!s[who].capital) continue;
+    const d = G.distances(s, who), up = i => { let best = i; for (const j of [i+1, i-1, i+B.W, i-B.W]) if (d.has(j) && d.get(j) < d.get(best) && Math.abs(j%B.W - i%B.W) < 2) best = j; return best; };
+    for (const [i] of d) { const def = B.BUILD[s.map[i].b]; if (!def?.out) continue; const path = [i]; let k = i; while (d.get(k) > 0 && path.length < 99) { const n = up(k); if (n === k) break; path.push(k = n); } if (path.length > 1) roads.push({ who, good:def.out, path }); } }
+  valid = null;
+  if (tool && tool !== 'x' && s.me.capital) { valid = []; const [X, Y] = s.me.capital; const gold = s.me.gold; s.me.gold = 1e9; for (let y = Math.max(0, Y-24); y < Math.min(B.H, Y+25); y++) for (let x = Math.max(0, X-24); x < Math.min(B.W, X+25); x++) if (!G.canBuild(s, 'me', tool, x, y)) valid.push(y*B.W+x); s.me.gold = gold; }
+}
+
+function drawRoads(x0, x1, y0, y1, paved) { // ترابي، وبعد عصر القوافل مرصوف
+  for (const [col, w, dash] of paved ? [['rgba(44,28,18,.8)', 17], ['#a8967c', 14], ['#e6dac0', 10], ['rgba(120,98,70,.75)', 9, [1.2, 6.8]]] : [['rgba(70,38,14,.55)', 15], ['#e3c58e', 11.5], ['#cda86c', 5]]) { g.setLineDash(dash || []); g.strokeStyle = col; g.lineWidth = w; g.lineCap = g.lineJoin = 'round'; g.beginPath();
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y*B.W+x, a = s.map[i]; if (a.b !== 'road' || (look(a.owner, i) > 1) !== paved) continue; const [px, py] = center(i); g.moveTo(px, py); g.lineTo(px + .1, py);
+      for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) { if (x+dx < 0 || x+dx >= B.W || y+dy < 0 || y+dy >= B.H) continue; const o = s.map[i + dx + dy*B.W]; if (o.b && o.owner === a.owner) { const k = o.b === 'road' ? .5 : .72; g.moveTo(px, py); g.lineTo(px + dx*C*k, py + dy*C*k); } } }
+    if (dash) g.lineCap = 'butt'; g.stroke(); g.setLineDash([]); }
+}
+// نفس الطرق لكن للأرض الجديدة: تنرسم في ground.js، وهنا بس نقول له وين الطرق والمباني
+function groundRoads() {
+  const key = [s.me.region, G.all(s).map(w => s[w].era + '' + (s[w].pop >= 14)), trans ? Math.round(waveR/24) : -1, dirtyN].join(); if (key === gKey) return; gKey = key; const L = [];
+  s.map.forEach((a, i) => { if (!a.b) return; const x = i % B.W, y = Math.floor(i/B.W); if (a.b !== 'road') { L.push({ x, y, kind: a.b === 'capital' ? 'cap' : a.b === 'farm' || a.b === 'pasture' ? 'farm' : 'bld' }); return; }
+    const dirs = []; for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) { if (x+dx < 0 || x+dx >= B.W || y+dy < 0 || y+dy >= B.H) continue; const o = s.map[i + dx + dy*B.W]; if (o.b && o.owner === a.owner) dirs.push([dx, dy, o.b === 'road' ? .5 : .78]); }
+    L.push({ x, y, kind:'road', paved: look(a.owner, i) > 1, dirs }); });
+  Ground.roads(L, key);
+}
+let gKey = '', dirtyN = 0;
+// صخور وشجيرات متفرقة تملأ الفراغ: مكانها ثابت من رقم الخانة، وتختفي إذا انبنى عليها
+const SCAT = { sand:['stones0','stones2','bush0','bush0','stones1'], grass:['bush1','bush1','acacia','stones1'], clay:['stones1','stones0'], oasis:['bush1','stones2'] };
+function scatter(x0, x1, y0, y1) { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y*B.W+x, a = s.map[i], L = SCAT[a.land]; if (!L || a.b) continue;
+  for (let k = 0; k < 2; k++) { const h = Math.imul(i*2 + k + 1, 2654435761) >>> 0, u = (h >>> 4) % 100; if (u > (a.land === 'sand' ? 30 : 22)) continue; const n = L[(h >>> 11) % L.length], p = model(n, 1); if (!p) continue; const [px, py] = center(i), m = .55 + (h >>> 14) % 60/100; put(p, px + ((h >>> 20) % 41 - 20), py + ((h >>> 25) % 37 - 18), n === 'acacia' ? m*.9 + .3 : m); } } }
+function label(t, x, y, px, col = '#4a1c0c') { g.font = px + 'px Ruqaa,serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.strokeStyle = 'rgba(250,234,200,.9)'; g.lineWidth = px*.2; g.strokeText(t, x, y); g.fillStyle = col; g.fillText(t, x, y); }
+function badge(x, y, t, col) { g.font = '11px Kufi,Tahoma'; g.textAlign = 'center'; g.textBaseline = 'middle'; const w = g.measureText(t).width + 11; g.fillStyle = col; g.strokeStyle = '#fff3d6'; g.lineWidth = 1.4; g.beginPath(); g.roundRect(x - w/2, y - 8.5, w, 17, 8.5); g.fill(); g.stroke(); g.fillStyle = '#fff3d6'; g.fillText(t, x, y + .5); }
+
+// علم قماش يرفرف: ثنيات فاتحة وغامقة بدل الحد الأسود
+function flag(x, y, col, t) { const H = 30, W = 21, h = 12.5, y0 = y - H; g.lineCap = 'round'; g.strokeStyle = 'rgba(40,22,10,.9)'; g.lineWidth = 1.7; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y0 - 1); g.stroke(); g.strokeStyle = 'rgba(214,160,92,.9)'; g.lineWidth = .7; g.beginPath(); g.moveTo(x - .35, y); g.lineTo(x - .35, y0 - 1); g.stroke();
+  const f = u => Math.sin(t*3.4 - u*4.6)*2.3*u; g.beginPath(); g.moveTo(x, y0); for (let k = 1; k <= 8; k++) g.lineTo(x + W*k/8, y0 + f(k/8)); for (let k = 8; k >= 0; k--) g.lineTo(x + W*k/8, y0 + h + f(k/8)*1.15); g.closePath(); g.fillStyle = col; g.fill();
+  const q = g.createLinearGradient(x, 0, x + W, 0); for (let k = 0; k <= 8; k++) { const v = Math.cos(t*3.4 - k/8*4.6)*(.25 + k/16); q.addColorStop(k/8, v > 0 ? `rgba(255,240,205,${v*.62})` : `rgba(20,8,0,${-v*.68})`); } g.fillStyle = q; g.fill(); g.fillStyle = '#e8bf62'; g.beginPath(); g.arc(x, y0 - 2, 1.7, 0, 7); g.fill(); }
+
+function frame(ms) {
+  const t = ms/1000; pace(ms); if (trans) wave(ms);
+  if (fly) { const k = Math.min(1, (ms - fly.t)/1100), e = k*k*(3-2*k); [cx, cy, z] = fly.a.map((v, i) => v + (fly.b[i]-v)*e); if (k === 1) fly = null; clamp(); }
+  if (dirty) recompute();
+  g.setTransform(z*D, 0, 0, z*D, (innerWidth/2 - cx*z)*D, (innerHeight/2 - cy*z)*D); g.imageSmoothingQuality = 'high';
+  const gl = Ground.ok, own = s.me.capital;
+  if (gl) { groundRoads(); Ground.draw({ cx, cy, k:z*$('ground').width/innerWidth, t:calm() ? 0 : t, era:own ? s.me.era : 0, cine:!!trans, wave:waveR, cap:own && center(idx(own)) }); g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); g.restore(); }
+  else if (img.naturalWidth) g.drawImage(img, 0, 0, MW, MH); else { g.fillStyle = '#cfa871'; g.fillRect(0, 0, MW, MH); }
+  const wx = innerWidth/2/z, wy = innerHeight/2/z, x0 = Math.max(0, Math.floor((cx-wx)/C)-1), x1 = Math.min(B.W-1, Math.ceil((cx+wx)/C)+1), y0 = Math.max(0, Math.floor((cy-wy)/C)-1), y1 = Math.min(B.H-1, Math.ceil((cy+wy)/C)+1);
+  // عصر الممالك مغبّر، وعصر القوافل ألوانه صافية
+  if (!gl && s.me.capital && (s.me.era === 1 || trans)) { g.fillStyle = 'rgba(226,204,166,.3)'; g.beginPath(); g.rect(cx-wx, cy-wy, wx*2, wy*2); if (trans && waveR) { const [a, b] = center(idx(s.me.capital)); g.arc(a, b, waveR, 0, 7, true); } g.fill('evenodd'); }
+  const near = z > .5, close = z > .8; if (close) scatter(x0, x1, y0, y1);
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y*B.W+x, a = s.map[i]; if (a.b || !LANDS[a.land] || a.land === 'sand' || (!close && a.land !== 'oasis')) continue; const [px, py] = center(i), h = i*2654435761 >>> 0; put(mark(a.land, i*7%5), px + h%17 - 8, py + (h >>> 8)%13 - 6, 1.3 + (h >>> 16)%30/100); }
+  if (valid && near) { const a = .5 + .2*Math.sin(t*4); for (const i of valid) { const [px, py] = center(i); g.fillStyle = `rgba(255,246,205,${a*.55})`; g.strokeStyle = `rgba(110,50,20,${a+.2})`; g.lineWidth = 1.8; g.beginPath(); g.roundRect(px-C/2+3, py-C/2+3, C-6, C-6, 7); g.fill(); g.stroke(); } }
+  if (!gl) { drawRoads(x0, x1, y0, y1, false); drawRoads(x0, x1, y0, y1, true); } routes();
+  for (const i of s.me.lost || []) if (!s.map[i].b) { const [px, py] = center(i); g.fillStyle = `rgba(214,170,104,${.6 + .2*Math.sin(t*5)})`; g.strokeStyle = '#b02a18'; g.lineWidth = 2.5; g.setLineDash([6, 5]); g.beginPath(); g.roundRect(px-C/2+5, py-C/2+5, C-10, C-10, 8); g.fill(); g.stroke(); g.setLineDash([]); }
+  if (hover >= 0 && tool && near && !s.map[hover].b) { const [px, py] = center(hover), bad = tool !== 'x' && G.canBuild(s, 'me', tool, hover%B.W, Math.floor(hover/B.W)); if (tool !== 'x' && tool !== 'road') { g.globalAlpha = bad ? .35 : .75; put(bld(tool, s.me.region, look('me')), px, py, 1.45); g.globalAlpha = 1; } g.strokeStyle = bad ? '#b02a18' : '#3f7a2c'; g.lineWidth = 3; g.strokeRect(px-C/2+2, py-C/2+2, C-4, C-4); }
+  // قوافل: من كل مبنى إلى العاصمة
+  const items = [];
+  if (near) roads.forEach((r, n) => { const L = r.path.length-1, v = ((t*(paused ? 0 : .45)*Math.min(2, speed) + n*1.7) % (L*2+2)); const back = v > L+1; if (v > L && !back) return; const q = Math.min(L-.001, Math.max(0, back ? L*2+2-v : v)), i = Math.floor(q), a = center(r.path[i]), b = center(r.path[i+1]), f = q-i, dx = (b[0]-a[0])*(back ? -1 : 1), dy = (b[1]-a[1])*(back ? -1 : 1);
+    items.push([a[1]+(b[1]-a[1])*f + 3, () => { if (actor('camel', a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f+4, dx, dy, paused ? 0 : t+n, 9.5, back ? null : LOADC[r.good])) return; g.save(); g.translate(a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f+4); g.scale(dx < 0 ? -1.5 : 1.5, 1.5); camel(g, t+n, back ? null : LOADC[r.good]); g.restore(); }]); });
+  trains(items, t);
+  const dist = near && s.me.capital ? G.distances(s, 'me') : null;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y*B.W+x, a = s.map[i]; if (!a.b) continue; const [px, py] = center(i), who = a.owner, r = s[who].region, e = look(who, i);
+    if (a.b === 'road') { if (e > 1 && close && (x*2 + y*3) % 5 === 0) items.push([py+4, () => { const p = model('lamp0', 1); if (p) put(p, px+11, py-5, 1); }]); continue; }
+    const pop = trans && who === 'me' && waveR > fromCap(i) ? 1 + .35*Math.exp(-(waveR - fromCap(i))/70) : 1;   // يقفز وقت ما توصله الموجة
+    if (a.b === 'capital') items.push([py+12, () => { const l = trans && who === 'me' ? 0 : s[who].palace, p = cap(r, e, l), m = [1.5, 1.4, 1.12][e] + (p.half ? 0 : l*.04); put(p, px, py, m*pop); if (p.half) flag(px - [12, 10, 51][e], py - [15, 26, 13][e], COL[who], t); else flag(px + 4 - (l ? 62 : 0), py - [16, 24, 28][e] + (l ? 14 : 0), COL[who], t); }]);
+    else items.push([py+8, () => { put(bld(a.b, r, e), px, py, 1.45*pop); if (a.b === 'kiln' || (a.b === 'house' && i%3 === 0)) for (let k = 0; k < 3; k++) { const v = (t*.3 + k/3 + i*.13) % 1; g.fillStyle = `rgba(240,230,212,${.4*(1-v)})`; g.beginPath(); g.arc(px - (a.b === 'kiln' && e > 1 && r in PRE ? 8 : 0) + Math.sin(v*6+i)*3 + v*6, py - 21 - v*24, 2 + v*5, 0, 7); g.fill(); }
+      if (who === 'me' && dist && !trans) { if (!dist.has(i)) badge(px, py-27, 'مقطوع', '#b02a18'); else { const st = s.me.state?.[i]; if (st) badge(px, py-27, { workers:'ناقص عمال', input:'ينتظر ' + B.NAMES[B.BUILD[a.b].in], full:'مليان، بع' }[st], { workers:'#a35a0c', input:'#6d4a26', full:'#2f6d3a' }[st]); } } }]); }
+  items.sort((a, b) => a[0]-b[0]).forEach(q => q[1]());
+  // أسماء المناطق، وقبل البداية تطلع كل المدن للاختيار
+  const u = Math.max(.75, Math.min(1.9, .62/z));
+  for (const [k, p] of Object.entries(GRID.start)) { const [px, py] = center(idx(p)), taken = s.map[idx(p)].b === 'capital';
+    if (!s.me.capital) { const on = picked === k, m = u*(on ? 2.5 + .1*Math.sin(t*4) : 1.7); if (on) { g.fillStyle = 'rgba(255,240,190,.55)'; g.beginPath(); g.ellipse(px, py, 95*u, 55*u, 0, 0, 7); g.fill(); g.strokeStyle = '#7a2e17'; g.lineWidth = 3*u; g.stroke(); } put(cap(k, on ? 2 : 0), px, py, on ? m*.72 : m); label(B.REGION[k].name, px, py + (on ? 74 : 36)*u, (on ? 44 : 32)*u); }
+    else if (!taken) { if (near && !s.map[idx(p)].b) put(cap(k, 1), px, py, 1.2); if (!near || z < .9) label(B.REGION[k].name, px, py + (near ? 40 : 0), 30*u, 'rgba(74,28,12,.75)'); }
+    else if (s.me.region !== k || z < .9) { const w = s.map[idx(p)].owner; label(w === 'me' ? B.REGION[k].name : title(w), px, py + (z > .9 ? 44 : 60*u), z > .9 ? 22 : 34*u, COL[w]); } }
+  if (!gl) for (let i = 0; i < 5; i++) { const x = ((i*911 + t*9) % (MW+900)) - 450, y = (i*777+300) % MH; g.save(); g.translate(x, y); g.scale(1, .5); const r = g.createRadialGradient(0, 0, 10, 0, 0, 330); r.addColorStop(0, 'rgba(30,20,20,.14)'); r.addColorStop(1, 'rgba(30,20,20,0)'); g.fillStyle = r; g.fillRect(-330, -330, 660, 660); g.restore(); }
+  if (trans && waveR) glow(t);
+  $('msg').textContent = trans ? '' : ms < noteT ? note : s.me.capital && !ended ? hint() : '';
+  requestAnimationFrame(frame);
+}
+
+// ---- الانتقال بين العصور ----
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function startWave() {
+  const [x, y] = center(idx(s.me.capital)); tool = null; $('side').classList.remove('open'); waveR = 0;
+  trans = { t: performance.now(), half: false }; document.body.classList.add('cine'); $('cine').innerHTML = '<span>انتهى عصر الممالك</span>'; flyTo(x, y + 10, HOME()); SND.play('era', 1, 0, calm() ? 2.4 : 0);   // الضربة الكبيرة عند 2.6 ث مع اسم العصر
+}
+function wave(ms) {
+  const k = (ms - trans.t)/1000, max = Math.hypot(innerWidth, innerHeight)/z*.62;
+  waveR = k < 1.6 ? 0 : Math.pow(Math.min(1, (k - 1.6)/3), 1.5)*max;
+  if (k > 2.6 && !trans.half) { trans.half = true; document.body.classList.add('era2'); $('cine').innerHTML = '<b>عصر القوافل</b><span>حوالي سنة 1000 قبل الميلاد</span>'; }
+  if (k > 6 || (calm() && k > 1)) endWave();
+}
+function endWave() {
+  if (performance.now() - trans.t < 5900) SND.stop('era'); trans = null; dirty = true; document.body.classList.remove('cine'); document.body.classList.add('era2');
+  dialog('عصر القوافل', (s.me.gift ? 'أنت أول من دخله! هديتك: 20٪ زيادة على كل بيعة.' : G.nameOf(s, s.firstEra) + ' سبقك وأخذ الهدية، بس السباق ما خلص.') + '\n\nالخان: يرسل قوافل تبيع بضاعتك في المدن الثانية وترجع بلبان.\nبيت العطور: يحوّل اللبان لعطر، أغلى بضاعة.\nالعاصمة: كبّرها مرتين عشان تقدر تفوز.', 'يلا', () => {}, 'شوف مدينتك');
+  const d = document.createElement('div'); d.className = 'pics'; for (const k of ['khan','attar']) { const o = document.createElement('canvas'); o.width = o.height = 200; const h = o.getContext('2d'); if (!icon(h, k, 2, 200, 200)) { h.translate(94, 122); h.scale(4.6, 4.6); drawBuilding(h, k, reg(s.me.region), 2); } d.append(o); } $('dlg').insertBefore(d, $('dlg').children[1]);
+  ui(); $('tools').scrollLeft = 0;
+}
+function glow(t) { const [x, y] = center(idx(s.me.capital)), w = 90, r = g.createRadialGradient(x, y, Math.max(0, waveR-w), x, y, waveR+w*.4); r.addColorStop(0, 'rgba(255,214,110,0)'); r.addColorStop(.7, 'rgba(255,220,130,.6)'); r.addColorStop(.8, 'rgba(255,250,220,.95)'); r.addColorStop(1, 'rgba(255,190,80,0)'); g.fillStyle = r; g.beginPath(); g.arc(x, y, waveR+w*.4, 0, 7); g.fill();
+  for (let i = 0; i < 70; i++) { const a = i*2.4 + t*.25, q = waveR - 12 - (i*37 % 130), v = 1.5 + i%3; if (q < 0) continue; g.fillStyle = i % 3 ? 'rgba(255,226,140,.9)' : 'rgba(255,255,240,.95)'; g.beginPath(); g.arc(x + Math.cos(a)*q, y + Math.sin(a)*q - (i*13 % 30), v, 0, 7); g.fill(); } }
+
+// ---- قوافل بين المدن ----
+const legs = (who, c) => { const a = center(idx(s[who].capital)), b = center(idx(GRID.start[c.to])), m = [(a[0]+b[0])/2 + (b[1]-a[1])*.12, (a[1]+b[1])/2 - (b[0]-a[0])*.12]; return q => { const u = 1-q; return [u*u*a[0] + 2*u*q*m[0] + q*q*b[0], u*u*a[1] + 2*u*q*m[1] + q*q*b[1]]; }; };
+function routes() { for (const c of s.me.cars) { const at = legs('me', c); g.strokeStyle = 'rgba(122,46,23,.75)'; g.lineWidth = Math.max(3, 2.2/z); g.lineCap = 'round'; g.setLineDash([2, Math.max(12, 9/z)]); g.beginPath(); for (let k = 0; k <= 24; k++) g.lineTo(...at(k/24)); g.stroke(); g.setLineDash([]); } }
+function trains(items, t) { const m = Math.max(1.7, 1.15/z);
+  for (const who of G.all(s)) for (const c of s[who].cars) { const at = legs(who, c), p = Math.min(1, (s.t + (paused ? 0 : acc/4) - c.from)/c.time), back = p > .5, pos = q => back ? 2 - q*2 : q*2;
+    for (let k = 0; k < (who === 'me' ? 4 : 2); k++) { const q = pos(p), P = at(q), Q = at(Math.max(0, Math.min(1, q + (back ? -.02 : .02)))), dx = Q[0]-P[0], dy = Q[1]-P[1], L = Math.hypot(dx, dy) || 1, x = P[0] - dx/L*k*15*m, y = P[1] - dy/L*k*15*m, i = Math.floor(y/C)*B.W + Math.floor(x/C), sea = s.map[i]?.land === 'sea'; if (sea && k % 2) continue;
+      items.push([y+6, () => { const top = () => { if (!k) flag(x + (dx < 0 ? -4 : 4), y - 9*m, COL[who], t); }; if (sea ? actor('dhow', x, y + Math.sin(t*1.6+k)*1.2, dx, dy, 0, 6.4*m) : actor('camel', x, y, dx, dy, paused ? 0 : t+k*.7, 6.3*m, back ? LOADC.incense : LOADC[c.good])) return top(); g.save(); g.translate(x, y); g.scale(dx < 0 ? -m : m, m); if (sea) { g.scale(1.1, 1.1); dhow(g, t+k); } else camel(g, t+k*.7, back ? LOADC.incense : LOADC[c.good]); g.restore(); top(); }]); } } }
+
+function hint() { // الخطوة الجاية
+  const n = s.me, has = t => s.map.some(q => q.owner === 'me' && q.b === t), jobs = s.map.reduce((a, q) => a + (q.owner === 'me' && B.BUILD[q.b]?.workers || 0), 0);
+  if (tool) return '';
+  if (n.hunger) return 'مجاعة! التمر خلص والإنتاج نزل للنص. ابنِ نخل زيادة';
+  if (!has('road')) return 'ابدأ بالطريق: اختره من تحت واسحب من عاصمتك إلى أقرب واحة';
+  if (!has('farm')) return 'الحين ابنِ نخل على الواحة، جنب الطريق. السكان ياكلون تمر';
+  if (n.lost.some(i => !s.map[i].b)) return 'العاصفة طمرت طرق. اضغط على الخانات الحمراء وترجع (5 ذهب للوحدة)';
+  if (n.happy < 35) return 'الناس زعلانين والإنتاج يقل. خل عندك تمر وفخار وسدو ودبس';
+  if (jobs > n.pop) return n.pop < n.room ? `مبانيك تحتاج ${jobs} عامل وعندك ${n.pop}. فيه ناس جايين` : `مبانيك تحتاج ${jobs} عامل وعندك ${n.pop}. ابنِ بيت`;
+  if (!has('pasture') && !has('pit')) return 'وصّل طريق لمرعى أو طين، وابنِ عليه';
+  if (!has('kiln') && !has('loom') && !has('press')) return 'حوّل الخام لبضاعة أغلى: فرن فخار أو بيت سدو أو معصرة';
+  if (!has('well') && n.gold > 150) return 'البئر يزيد النخل القريب منه ويحميه من الجفاف';
+  if (!has('souq') && n.gold > 260) return 'السوق يخلي أسعارك تنزل أبطأ لما تبيع';
+  if (n.era > 1 && !has('khan')) return 'ابنِ خان جنب الطريق، ومنه ترسل قوافل للمدن الثانية';
+  if (n.era > 1 && !has('attar')) return 'ابنِ بيت العطور: يحوّل لبان القوافل لعطر غالي';
+  if (n.era > 1 && n.gold >= B.PALACE[n.palace]) return 'عندك ذهب يكفي تكبّر عاصمتك، من لوحة السوق';
+  { const d = G.ranking(s)[0].who; if (d !== 'me' && s.hold[d] > 15) return `${title(d)} قرّب يفوز! بع أكثر عشان تنزل حصته`; }
+  if (n.era === 1 && !G.eraMissing(s, 'me').length) return 'جاهز! ادخل عصر القوافل من لوحة السوق';
+  return '';
+}
+
+const rows = {};
+function ui() { icons(); SND.watch(s, look('me'), !!trans, paused, speed);
+  const n = s.me, on = !!n.capital; for (const k of ['top','side','news','tools','ctl','rank']) $(k).hidden = !on; $('pick').hidden = on; if (!trans) document.body.classList.toggle('era2', on && n.era > 1); if (!on) return;
+  const rank = G.ranking(s), top = rank[0].who, share = rank.find(r => r.who === 'me').share, win = G.winShare(s), need = G.eraNeed(s, 'me'), ready = n.era === 1 && !G.eraMissing(s, 'me').length, danger = s.hold[top] > 0 && top !== 'me' ? top : null;
+  html('rank', rank.map(({ who, share }, i) => `<button data-n="${who}" class="${who === 'me' ? 'mine' : ''}"><i style="background:${COL[who]}"></i><span>${i+1}. ${who === 'me' ? 'أنت' : B.TYPE[s[who].type].name}</span><b>${Math.round(share*100)}٪${s[who].era > 1 ? ' ★' : ''}</b></button>`).join(''));
+  $('top').innerHTML = `<span>ذهب <b>${Math.floor(n.gold)}</b></span><span>سكان <b>${n.pop}/${n.room}</b></span><span>رضا <b class="${n.happy < 35 ? 'dn' : ''}">${Math.round(n.happy)}</b></span><span>حصتك <b>${Math.round(share*100)}٪</b></span><span><b>${Math.floor(s.t/60)}:${String(s.t%60).padStart(2,'0')}</b></span>`;
+  for (const k of B.GOODS) { const p = s.price[k], r = rows[k], v = B.BASE[k]*p*(n.gift ? B.GIFT : 1)*(B.REGION[n.region].trade || 1); r.i.style.width = n.store[k]/B.CAP*100 + '%'; r.p.textContent = v.toFixed(1) + (p > 1.1 ? ' ▲' : p < .8 ? ' ▼' : ''); r.p.className = p > 1.1 ? 'up' : p < .8 ? 'dn' : ''; r.b.textContent = 'بع ' + Math.min(10, Math.floor(n.store[k])); r.b.disabled = n.store[k] < 1; r.d.hidden = n.era === 1 && B.GOODS.indexOf(k) >= B.OLD; const a = n.auto?.[k]; r.a.textContent = a === undefined ? 'يدوي' : 'خلّ ' + Math.max(a, G.eraKeep(s, 'me', k)); r.a.classList.toggle('on', a !== undefined); }
+  const o = s.offer, first = Math.min(...s.rivals.map(r => B.TYPE[s[r].type].offer)); html('offer', o ? `<h3>تاجر يطلب</h3>${o.qty} ${B.NAMES[o.good]} بـ ${o.pay} ذهب، باقي ${Math.max(0, o.until-s.t)}ث${o.until-s.t > 60-first ? `، وبعد ${o.until-s.t-60+first}ث يقدر يخطفها منافس` : '، والمنافسين يقدرون يخطفونها الحين'}<br><button id="take" ${n.store[o.good] < o.qty ? 'disabled' : ''}>سلّم الطلبية</button>` : '<h3>الطلبيات</h3>ما فيه طلبية الحين');
+  $('shop').classList.toggle('go',  !!o || ready || (n.era > 1 && (n.gold >= B.PALACE[n.palace] || Object.keys(B.REGION).some(r => r !== n.region && !G.sendWhy(s, 'me', r))))); $('shop').textContent = ready ? 'ادخل العصر!' : 'السوق'; if (ready !== $('era').classList.contains('first')) { $('era').classList.toggle('first', ready); $('side').scrollTop = 0; }
+  $('era').classList.toggle('sec', n.era > 1); $('cars').hidden = n.era === 1; if (n.era > 1) html('cars', carsPanel(n));
+  const showEv = !!s.event && !s.winner && $('dlg').hidden; $('ev').hidden = !showEv; if (showEv) { const e = G.EVENTS[s.event.id], pr = e.give ? `${e.give[1]} ${B.NAMES[e.give[0]]}` : `${G.eventCost(s, e)} ذهب`; html('ev', `<h3>${e.name}</h3><p>${e.text}</p><button class="go" id="evy" ${G.canPay(s, 'me', s.event.id) ? '' : 'disabled'}>${e.yes} (${pr})</button> <button id="evn">${e.no}</button>`); $('evt').hidden = false; $('evt').firstChild.style.width = (s.event.until - s.t)/B.EVENT_TIME*100 + '%'; } else $('evt').hidden = true;
+  const low = innerWidth <= 820 && showEv ? $('evwrap').getBoundingClientRect().bottom + 10 : 0, side = $('side').style; side.top = low ? low + 'px' : ''; side.maxHeight = low ? `calc(100% - ${low + 176}px)` : '';   // البطاقة ما تغطي السوق
+  if (n.era === 1) html('era', `<h3>الطريق لعصر القوافل</h3>${Object.entries(need).map(([k, v]) => { const h = k in n.store ? n.store[k] : n[k]; return `<div class="need"><span>${k === 'gold' ? 'ذهب' : k === 'pop' ? 'سكان' : B.NAMES[k]}</span><span class="bar ${h >= v ? 'ok' : ''}"><i style="width:${Math.min(100, h/v*100)}%"></i></span><span>${Math.floor(h)}/${v}</span></div>`; }).join('')}<button id="adv" class="${ready ? 'go' : ''}" ${ready ? '' : 'disabled'}>ادخل العصر</button> ${s.firstEra ? G.nameOf(s, s.firstEra) + ' أخذ الهدية، بس العصر صار أرخص عليك' : 'الأول ياخذ هدية'}`);
+  else html('era', `<h3>عاصمتك ${'★'.repeat(n.palace)}${'☆'.repeat(B.PALACE.length - n.palace)}</h3>${B.PALACE[n.palace] ? `<button id="palace" class="${n.gold >= B.PALACE[n.palace] ? 'go' : ''}" ${n.gold >= B.PALACE[n.palace] ? '' : 'disabled'}>كبّرها (${B.PALACE[n.palace]} ذهب)</button> أسعار أعلى ورضا أكثر وسكان زيادة` : 'أعظم عاصمة في المنطقة'}<h3 style="margin-top:8px">الفوز</h3>${n.palace < B.PALACE_WIN ? `كبّر عاصمتك ${n.palace ? 'مرة ثانية' : 'مرتين'} أول. وبعدها ` : ''}كن الأول وامسك ${Math.ceil(win*100)}٪ من التجارة لمدة ${G.holdNeed(s)} ثانية. حصتك ${Math.round(share*100)}٪<div class="bar"><i style="width:${(s.hold.me||0)/G.holdNeed(s)*100}%"></i></div>${danger ? `<span class="dn">انتبه: ${title(danger)} باقي له ${G.holdNeed(s)-s.hold[danger]}ث ويفوز</span>` : ''}`);
+  html('news', s.news.slice(0, 4).map(x => '• ' + x).join('<br>') || 'الأخبار تطلع هنا');
+  $('pause').textContent = paused ? 'كمّل' : 'وقّف'; $('speed').textContent = 'السرعة ×' + speed;
+  document.querySelectorAll('#tools button').forEach(b => { b.classList.toggle('on', b.dataset.tool === tool); const d = B.BUILD[b.dataset.tool]; b.hidden = d?.era > n.era; b.style.opacity = d && d.cost > n.gold ? .55 : 1; });
+  if (s.winner && !ended) { ended = true; dialog(s.winner === 'me' ? 'صرت سيد التجارة!' : 'فاز ' + title(s.winner), s.winner === 'me' ? `مسكت تجارة المنطقة خلال ${Math.round(s.t/60)} دقيقة، قدام ${s.rivals.length} منافسين.` : 'ليش خسرت:\n' + G.why(s).map(x => '• ' + x).join('\n'), 'العب من جديد', restart); }
+}
+function carsPanel(n) { // كل مدينة وطلبها
+  const free = n.khans - n.cars.length;
+  return `<h3>القوافل</h3>${!G.count(s, 'me', 'khan') ? 'ابنِ خان جنب الطريق عشان ترسل قوافل.' : `<div class="crow"><span>${free > 0 ? `${free} قافلة جاهزة` : n.khans ? 'كلها مسافرة' : 'الخان ناقص عمال'}</span><button id="guard" class="${guard ? 'on' : ''}">حراسة ${B.CAR.guard} ذهب: ${guard ? 'نعم' : 'لا'}</button></div>` + Object.keys(B.REGION).filter(r => r !== n.region).map(r => { const c = n.cars.find(c => c.to === r), q = G.trip(s, 'me', r), err = G.sendWhy(s, 'me', r, guard);
+    return `<div class="crow"><span><b>${B.REGION[r].name}</b> ${c ? `<br>${c.robbed ? 'انتهبت! ' : ''}ترجع بعد ${Math.max(0, c.from + c.time - s.t)}ث` : `تبي ${q.qty} ${B.NAMES[q.good]}<br><small>${q.pay} ذهب و${q.incense} لبان، ${q.time}ث</small>`}</span>${c ? '' : `<button data-send="${r}" class="${err ? '' : 'go'}" ${err ? 'disabled' : ''}>${!err ? 'أرسل' : n.store[q.good] < q.qty ? `عندك ${Math.floor(n.store[q.good])}` : 'أرسل'}</button>`}</div>`; }).join('')}`; }
+let guard = true;
+const last = {}; function html(id, h) { if (last[id] !== h) { last[id] = h; $(id).innerHTML = h; } } // ما يعيد بناء زر وأنت تضغطه بدون داعي
+function dialog(h, p, yes, f, no) { const d = $('dlg'); d.hidden = false; $('ev').hidden = $('evt').hidden = true; d.innerHTML = `<h2></h2><p></p><button class="go" id="yes"></button> <button id="no"></button>`; d.children[0].textContent = h; d.children[1].textContent = p; $('yes').textContent = yes; $('no').textContent = no || 'شوف الخريطة'; $('yes').onclick = () => { d.hidden = true; f(); }; $('no').onclick = () => { d.hidden = true; }; }
+function restart() { s = G.create(Date.now(), 4, level); tool = null; picked = null; ended = false; dirty = true; save(); intro(); ui(); }
+function intro() { const all = Object.entries(B.REGION); $('pick').innerHTML = `<h1>من الصفر</h1><p>${picked ? B.REGION[picked].about : 'اختر وين تأسس دولتك'}</p><div class="r">${all.map(([k, r]) => `<button data-r="${k}" class="${k === picked ? 'on' : ''}">${r.name}</button>`).join('')}</div><div class="r"><span>المنافسين:</span>${Object.entries(B.LEVEL).map(([k, l]) => `<button data-l="${k}" class="${k === level ? 'on' : ''}">${l.name}</button>`).join('')}</div>${picked ? '<button class="go" id="start">أسس دولتك هنا</button>' : ''}`; if (!picked) { cx = MW*.47; cy = MH*.6; z = Math.max(minZ(), innerWidth < 820 ? .27 : .42); clamp(); } }
+function choose(k) { picked = k; prefetch(k); SND.play('pick', 2 ** ([0, 3, 5, 7, 10, 12, 15][Object.keys(B.REGION).indexOf(k)]/12)); intro(); const [x, y] = center(idx(GRID.start[k])), q = innerWidth < 820 ? .5 : .62; flyTo(x, y + 110/q, q); }
+
+function act(i, dragging) {
+  if (i < 0) return; const x = i % B.W, y = Math.floor(i / B.W), a = s.map[i];
+  if (!s.me.capital) { const k = Object.keys(GRID.start).find(k => Math.hypot(GRID.start[k][0]-x, GRID.start[k][1]-y) < 4); if (k) choose(k); return; }
+  if (s.winner) return;
+  if (!a.b && s.me.lost.includes(i) && (!tool || tool === 'road')) { const err = G.build(s, 'me', 'road', x, y); say(err || 'رجع الطريق'); err ? SND.refuse(err) : SND.built('road'); dirty = true; save(); ui(); return; }
+  if (!tool || (a.b && tool !== 'x')) { if (!dragging && a.b) { SND.play('tap'); info(i); } return; }
+  if (tool === 'x') { const ok = G.remove(s, x, y); say(ok ? 'انهدم ورجع لك نص الثمن' : 'ما فيه شي لك تهدمه هنا'); SND.play(ok ? 'crumble' : 'no'); }
+  else if (tool === 'road' && !dragging) { const p = G.roadTo(s, 'me', x, y); if (!p) { say('ما يوصل طريق لهنا'); SND.play('no'); } else if (p.length*5 > s.me.gold) { say(`الطريق يكلف ${p.length*5} والذهب ما يكفي`); SND.play('nogold'); } else { SND.built('road', p.length); for (const j of p) G.build(s, 'me', 'road', j % B.W, Math.floor(j / B.W)); if (p.length > 1) say(`انبنى طريق من ${p.length} خانات`); } }
+  else { const err = G.build(s, 'me', tool, x, y); if (!err) SND.built(tool); else if (!dragging) SND.refuse(err); if (err && !dragging) say(err + (B.BUILD[tool].on && a.land !== B.BUILD[tool].on ? '، يحتاج ' + LANDS[B.BUILD[tool].on] : '')); }
+  dirty = true; save(); ui();
+}
+function info(i) { const a = s.map[i], r = B.REGION[s[a.owner].region].name; if (a.owner !== 'me') return say(title(a.owner) + ': ' + B.TYPE[s[a.owner].type].about); if (a.b === 'capital') return say('عاصمتك في ' + r); if (a.b === 'road') return; const d = B.BUILD[a.b], st = s.me.state?.[i], far = G.distances(s, 'me').get(i);
+  say(d.name + ': ' + (far === undefined ? 'مقطوع عن عاصمتك، وصّله بطريق' : a.b === 'well' ? 'النخل حوله لمسافة 3 خانات ينتج أكثر' : a.b === 'souq' ? 'أسعارك تنزل أبطأ لما تبيع' : a.b === 'khan' && !st ? 'يشغّل قافلة وحدة. أرسلها من لوحة السوق' : d.pop ? `يوسع لـ${d.pop} سكان` : st === 'workers' ? `واقف، يحتاج ${d.workers} عمال. البيت يوسع لـ${B.BUILD.house.pop} سكان` : st === 'input' ? 'ينتظر ' + B.NAMES[d.in] : st === 'full' ? 'المخزن مليان، بع ' + B.NAMES[d.out] : `ينتج ${B.NAMES[d.out]}، يبعد ${far} خانات`)); }
+
+const pts = new Map(); let start = null, roading = false, moved = false;
+c.onpointerdown = e => { if (trans) { if (trans.half) endWave(); return; } c.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); fly = null; if (pts.size > 1) { roading = false; moved = true; return; } start = [e.clientX, e.clientY]; moved = false; const i = toCell(...start); roading = tool === 'road' && i >= 0 && s.map[i].owner === 'me'; };
+c.onpointermove = e => { hover = e.pointerType === 'mouse' ? toCell(e.clientX, e.clientY) : -1; const p = pts.get(e.pointerId); if (!p) return; const n = [e.clientX, e.clientY];
+  if (pts.size === 2) { const o = [...pts].find(([i]) => i !== e.pointerId)[1], d = q => Math.hypot(q[0]-o[0], q[1]-o[1]); zoom(d(n)/Math.max(1, d(p)), (n[0]+o[0])/2, (n[1]+o[1])/2); }
+  else { if (!moved && Math.hypot(n[0]-start[0], n[1]-start[1]) > 8) moved = true;
+    if (roading) { const k = Math.max(1, Math.ceil(Math.hypot(n[0]-p[0], n[1]-p[1])/(C*z)*3)); for (let j = 1; j <= k; j++) { const i = toCell(p[0]+(n[0]-p[0])*j/k, p[1]+(n[1]-p[1])*j/k); if (i >= 0 && !s.map[i].b) act(i, true); } }
+    else if (moved) { cx -= (n[0]-p[0])/z; cy -= (n[1]-p[1])/z; clamp(); } }
+  pts.set(e.pointerId, n); };
+c.onpointerup = e => { if (pts.size === 1 && !moved) act(toCell(e.clientX, e.clientY)); pts.delete(e.pointerId); roading = false; }; c.onpointercancel = e => { pts.delete(e.pointerId); roading = false; }; c.onpointerleave = () => hover = -1;
+function zoom(k, x, y) { const a = cx + (x-innerWidth/2)/z, b = cy + (y-innerHeight/2)/z; z = Math.max(minZ(), Math.min(2.6, z*k)); cx = a - (x-innerWidth/2)/z; cy = b - (y-innerHeight/2)/z; clamp(); }
+c.addEventListener('wheel', e => { e.preventDefault(); fly = null; zoom(Math.exp(-e.deltaY*.0012), e.clientX, e.clientY); }, { passive:false });
+addEventListener('resize', size);
+addEventListener('keydown', e => { if (e.key === 'Escape') { tool = null; dirty = true; ui(); } });
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.closest('#dlg')) return;
+  if (b.dataset.tool) { tool = tool === b.dataset.tool ? null : b.dataset.tool; const d = B.BUILD[tool]; if (d) say(tool === 'road' ? 'اسحب من عاصمتك أو طريقك، أو اضغط على مكان ويوصله لحاله' : `${d.name}: ينبني على ${LANDS[d.on]} جنب الطريق${tool === 'well' ? '، قريب من النخل' : ''}`); dirty = true; }
+  if (b.dataset.sell) { // قريب من العصر؟ ما نبيع اللي يحتاجه إلا بضغطة ثانية
+    const g = b.dataset.sell, keep = s.me.gold > G.eraNeed(s, 'me').gold * .6 ? G.eraKeep(s, 'me', g) : 0, extra = Math.floor(s.me.store[g] - keep), sure = keep && warned === g && Date.now() - warnedAt < 4000;
+    if (keep && extra < 1 && !sure) { warned = g; warnedAt = Date.now(); say(`تحتاج ${keep} ${B.NAMES[g]} لعصر القوافل. اضغط مرة ثانية إذا تبي تبيعها`); SND.play('no'); }
+    else { const q = G.sell(s, 'me', g, sure ? B.SELL_LOT : Math.min(B.SELL_LOT, extra)); warned = null; if (q) { say(`بعت بـ ${Math.round(q)} ذهب`); SND.play('sell'); } }
+  }
+  if (b.dataset.auto) { const g = b.dataset.auto, a = s.me.auto ??= {}, next = [undefined, 10, 20, 30, 0], v = next[(next.indexOf(a[g]) + 1) % next.length]; if (v === undefined) delete a[g]; else a[g] = v;
+    say(v === undefined ? `${B.NAMES[g]}: تبيعه بنفسك` : `${B.NAMES[g]}: يخلّي لك ${Math.max(v, G.eraKeep(s, 'me', g))} ويبيع الباقي لحاله إذا السعر زين`); }
+  if (b.dataset.r) choose(b.dataset.r);
+  if (b.dataset.l) { level = b.dataset.l; intro(); }
+  if (b.dataset.n) { const w = b.dataset.n; if (w === 'me') goHome(); else { const [x, y] = center(idx(s[w].capital)); flyTo(x, y, HOME()*.85); say(`${title(w)}: ${B.TYPE[s[w].type].about}. سكانه ${s[w].pop}`); } }
+  if (b.id === 'start') { s.level = level; G.settle(s, 'me', picked); goHome(); dirty = true; }
+  if (b.id === 'evy' && s.event) G.resolve(s, 'me', s.event.id, true); if (b.id === 'evn' && s.event) G.resolve(s, 'me', s.event.id, false); if (b.id === 'evy' || b.id === 'evn') { dirty = true; say(s.news[0]); }
+  if (b.id === 'take') G.takeOffer(s);
+  if (b.id === 'adv') { if (G.advance(s, 'me')) startWave(); }
+  if (b.id === 'palace' && G.palace(s, 'me')) { goHome(); $('side').classList.remove('open'); say('كبرت عاصمتك! شوفها'); }
+  if (b.id === 'guard') guard = !guard;
+  if (b.dataset.send) { const r = b.dataset.send, err = G.send(s, 'me', r, guard); say(err || `طلعت القافلة إلى ${B.REGION[r].name}`); }
+  if (b.id === 'pause') paused = !paused; if (b.id === 'speed') speed = speed === 4 ? 1 : speed*2; if (b.id === 'home') goHome(); if (b.id === 'shop') { $('side').classList.toggle('open'); $('side').scrollTop = 0; }
+  if (b.id === 'fresh') dialog('لعبة جديدة؟', 'تنمسح لعبتك الحالية.', 'امسح وابدأ', restart, 'لا، كمّل');
+  save(); ui(); });
+
+let warned = null, warnedAt = 0;
+// صورة المبنى في الشريط: مودل إذا المنطقة لها مودلات، وإلا رسم
+const icon = (h, k, e, w, H) => { const p = s.me.region in PRE && bldModel(k, s.me.region, e); if (!p) return false; if (!p.o) return true; const m = Math.min(w/p.w, H/p.h); h.imageSmoothingQuality = 'high'; h.drawImage(p.half, (w - p.w*m)/2, (H - p.h*m)/2, p.w*m, p.h*m); return true; };
+let iconKey = '';
+function icons() { const key = [s.me.region, s.me.era, look('me'), Object.values(MODELS).filter(q => q.o).length].join(); if (key === iconKey) return; iconKey = key;
+  for (const b of document.querySelectorAll('[data-tool]')) { const k = b.dataset.tool; if (k === 'road' || k === 'x') continue; const o = b.querySelector('canvas'), h = o.getContext('2d'); h.setTransform(1, 0, 0, 1, 0, 0); h.clearRect(0, 0, o.width, o.height); if (icon(h, k, look('me'), o.width, o.height)) continue; h.scale(2, 2); h.translate(47, 50); h.scale(2.6, 2.6); drawBuilding(h, k, 'najd', B.BUILD[k].era || 1); } }
+function build() { // عناصر ثابتة
+  for (const k of B.GOODS) { const d = document.createElement('div'); d.className = 'm'; d.innerHTML = `<span>${B.NAMES[k]}</span><span class="bar"><i></i></span><span></span><button data-sell="${k}"></button><button data-auto="${k}" aria-label="بيع تلقائي ${B.NAMES[k]}"></button>`; $('market').append(d); rows[k] = { d, i:d.querySelector('i'), p:d.children[2], b:d.children[3], a:d.children[4] }; }
+  for (const [k, d] of [...Object.entries(B.BUILD).sort((a, b) => (b[1].era || 0) - (a[1].era || 0)), ['x', { name:'هدم' }]]) { const b = document.createElement('button'); b.dataset.tool = k; const o = document.createElement('canvas'); o.width = 200; o.height = 160; const h = o.getContext('2d'); h.scale(2, 2); h.translate(47, 50); h.scale(2.6, 2.6);
+    if (k === 'road') { for (const [col, w, dy = 0, dash = []] of [['rgba(70,40,16,.22)', 12, .8], ['rgba(70,40,16,.35)', 9.6, .5], ['#c39c64', 8], ['#ecd3a2', 6.8, -.2], ['rgba(150,108,62,.55)', .8, -1.7], ['rgba(150,108,62,.55)', .8, 1.5], ['rgba(120,84,48,.6)', 7.6, 0, [.7, 3.1]], ['#ecd3a2', 6.2, -.1], ['rgba(150,108,62,.5)', .9, -1.5], ['rgba(150,108,62,.5)', .9, 1.4]]) { h.strokeStyle = col; h.lineWidth = w; h.setLineDash(dash); h.beginPath(); h.moveTo(-15, 7 + dy); h.bezierCurveTo(-3, 6 + dy, 0, -9 + dy, 16, -9 + dy); h.stroke(); } h.setLineDash([]); } else if (k === 'x') { h.strokeStyle = '#a8281c'; h.lineWidth = 4.5; h.lineCap = 'round'; h.beginPath(); h.moveTo(-8, -10); h.lineTo(8, 5); h.moveTo(8, -10); h.lineTo(-8, 5); h.stroke(); } else drawBuilding(h, k, 'najd', d.era || 1); if (d.era) b.classList.add('new');
+    b.append(o, d.name); const m = document.createElement('small'); m.textContent = d.cost ? d.cost + ' ذهب' : 'يرجع النص'; b.append(m); $('tools').append(b); }
+}
+s = load() || G.create(Date.now(), 4, level); ended = !!s.winner; build(); size(); if (s.me.capital) { [cx, cy] = center(idx(s.me.capital)); z = HOME(); clamp(); } else intro(); ui();
+let acc = 0, n5 = 0, lastNews; setInterval(() => { if (paused || trans || !$('dlg').hidden || document.hidden || !s.me.capital || s.winner) return; acc += speed; let n = 0; while (acc >= 4) { G.tick(s); acc -= 4; n++; } if (n) { if (s.t % 3 < n || s.news[0] !== lastNews) { dirty = true; lastNews = s.news[0]; } if (++n5 % 5 === 0) save(); ui(); } }, 250);
+// صور الأرض: إذا WebGL ما اشتغل نرجع للخريطة الخفيفة
+const wait = ms => new Promise(r => setTimeout(r, ms)), pic = async src => { const im = new Image(); im.src = src; await im.decode(); return im; };
+const ground = async () => { try { const [map, coast, land, near] = await Promise.all(['look/map.jpg', 'look/coast.webp', 'look/land.webp', 'look/ground.webp'].map(pic)); if (Ground.start($('ground'), { map, coast, land, ground:near })) return true; } catch {} img.src = 'look/map-lite.jpg'; $('ground').hidden = true; try { await img.decode(); return true; } catch { return false; } };
+Promise.all([ground(), loadModels([...BASE.map(n => MODELS[n]), ...Object.values(ACTORS)]), s.me.region && s.me.capital && prefetch(s.me.region), Promise.race([wait(4000), Promise.allSettled(['30px Ruqaa','16px Kufi','700 16px Amiri'].map(f => document.fonts.load(f, 'نجد')))])]).then(([ok]) => { if (ok) $('load').style.display = 'none'; else $('load').textContent = 'صورة الخريطة ما تحمّلت'; size(); icons(); document.body.dataset.ready = 1; requestAnimationFrame(frame); setInterval(icons, 400); });
