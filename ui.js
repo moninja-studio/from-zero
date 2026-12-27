@@ -45,7 +45,7 @@ function clamp() { z = Math.max(minZ(), Math.min(2.6, z)); const w = innerWidth/
 let ease = 0; const EASE = [[1, 1], [.75, 1], [.6, .8], [.5, .67]];
 function size() { const d = Math.min(3, devicePixelRatio||1), [a, b] = EASE[ease]; D = Math.max(1, d*b); c.width = Math.round(innerWidth*D); c.height = Math.round(innerHeight*D); Ground.size(Math.round(innerWidth*Math.max(1, d*a)), Math.round(innerHeight*Math.max(1, d*a))); clamp(); }
 let fT = 0, fN = 0, fSum = 0, was = 0, lock = false;
-function pace(ms) { const d = ms - fT; fT = ms; if (lock || d > 200 || d <= 0) return; fSum += d; if (++fN < 45) return; const a = fSum/fN; fN = fSum = 0;
+function pace(ms) { const d = ms - fT; fT = ms; if (lock || d > 1500 || d <= 0) return; fSum += d; if (++fN < 45) return; const a = fSum/fN; fN = fSum = 0;
   if (was && a > was*.88) { ease--; lock = true; size(); return; }   // التنزيل ما فاد (مثل وضع توفير البطارية): رجّع الدقة
   was = 0; if (a > 27 && ease < 3) { was = a; ease++; size(); } }
 function flyTo(x, y, zz) { fly = { a:[cx,cy,z], b:[x,y,zz], t:performance.now() }; }
@@ -77,9 +77,11 @@ function groundRoads() {
 }
 let gKey = '', dirtyN = 0;
 // صخور وشجيرات متفرقة تملأ الفراغ: مكانها ثابت من رقم الخانة، وتختفي إذا انبنى عليها
+// خانة على الساحل: نزيح اللي عليها لجهة اليابسة عشان ما يطلع فوق الماي
+const INL = {}, inland = i => INL[i] || (INL[i] = [[1, 0], [-1, 0], [0, 1], [0, -1]].reduce((o, [dx, dy]) => s.map[i + dx + dy*B.W]?.land === 'sea' ? [o[0] - dx*17, o[1] - dy*13] : o, [0, 0]));
 const SCAT = { sand:['stones0','stones2','bush0','bush0','stones1'], grass:['bush1','bush1','acacia','stones1'], clay:['stones1','stones0'], oasis:['bush1','stones2'] };
 function scatter(x0, x1, y0, y1) { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y*B.W+x, a = s.map[i], L = SCAT[a.land]; if (!L || a.b) continue;
-  for (let k = 0; k < 2; k++) { const h = Math.imul(i*2 + k + 1, 2654435761) >>> 0, u = (h >>> 4) % 100; if (u > (a.land === 'sand' ? 30 : 22)) continue; const n = L[(h >>> 11) % L.length], p = model(n, 1); if (!p) continue; const [px, py] = center(i), m = .55 + (h >>> 14) % 60/100; put(p, px + ((h >>> 20) % 41 - 20), py + ((h >>> 25) % 37 - 18), n === 'acacia' ? m*.9 + .3 : m); } } }
+  for (let k = 0; k < 2; k++) { const h = Math.imul(i*2 + k + 1, 2654435761) >>> 0, u = (h >>> 4) % 100; if (u > (a.land === 'sand' ? 30 : 22)) continue; const n = L[(h >>> 11) % L.length], p = model(n, 1); if (!p) continue; const [px, py] = center(i), [ox, oy] = inland(i), m = .55 + (h >>> 14) % 60/100; put(p, px + ox + ((h >>> 20) % 41 - 20), py + oy + ((h >>> 25) % 37 - 18), n === 'acacia' ? m*.9 + .3 : m); } } }
 function label(t, x, y, px, col = '#4a1c0c') { g.font = px + 'px Ruqaa,serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.strokeStyle = 'rgba(250,234,200,.9)'; g.lineWidth = px*.2; g.strokeText(t, x, y); g.fillStyle = col; g.fillText(t, x, y); }
 function badge(x, y, t, col) { g.font = '11px Kufi,Tahoma'; g.textAlign = 'center'; g.textBaseline = 'middle'; const w = g.measureText(t).width + 11; g.fillStyle = col; g.strokeStyle = '#fff3d6'; g.lineWidth = 1.4; g.beginPath(); g.roundRect(x - w/2, y - 8.5, w, 17, 8.5); g.fill(); g.stroke(); g.fillStyle = '#fff3d6'; g.fillText(t, x, y + .5); }
 
@@ -100,7 +102,7 @@ function frame(ms) {
   // عصر الممالك مغبّر، وعصر القوافل ألوانه صافية
   if (!gl && s.me.capital && (s.me.era === 1 || trans)) { g.fillStyle = 'rgba(226,204,166,.3)'; g.beginPath(); g.rect(cx-wx, cy-wy, wx*2, wy*2); if (trans && waveR) { const [a, b] = center(idx(s.me.capital)); g.arc(a, b, waveR, 0, 7, true); } g.fill('evenodd'); }
   const near = z > .5, close = z > .8; if (close) scatter(x0, x1, y0, y1);
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y*B.W+x, a = s.map[i]; if (a.b || !LANDS[a.land] || a.land === 'sand' || (!close && a.land !== 'oasis')) continue; const [px, py] = center(i), h = i*2654435761 >>> 0; put(mark(a.land, i*7%5), px + h%17 - 8, py + (h >>> 8)%13 - 6, 1.3 + (h >>> 16)%30/100); }
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y*B.W+x, a = s.map[i]; if (a.b || !LANDS[a.land] || a.land === 'sand' || (!close && a.land !== 'oasis')) continue; const [px, py] = center(i), h = i*2654435761 >>> 0; const [ox, oy] = inland(i); put(mark(a.land, i*7%5), px + ox + h%17 - 8, py + oy + (h >>> 8)%13 - 6, 1.3 + (h >>> 16)%30/100); }
   if (valid && near) { const a = .5 + .2*Math.sin(t*4); for (const i of valid) { const [px, py] = center(i); g.fillStyle = `rgba(255,246,205,${a*.55})`; g.strokeStyle = `rgba(110,50,20,${a+.2})`; g.lineWidth = 1.8; g.beginPath(); g.roundRect(px-C/2+3, py-C/2+3, C-6, C-6, 7); g.fill(); g.stroke(); } }
   if (!gl) { drawRoads(x0, x1, y0, y1, false); drawRoads(x0, x1, y0, y1, true); } routes();
   for (const i of s.me.lost || []) if (!s.map[i].b) { const [px, py] = center(i); g.fillStyle = `rgba(214,170,104,${.6 + .2*Math.sin(t*5)})`; g.strokeStyle = '#b02a18'; g.lineWidth = 2.5; g.setLineDash([6, 5]); g.beginPath(); g.roundRect(px-C/2+5, py-C/2+5, C-10, C-10, 8); g.fill(); g.stroke(); g.setLineDash([]); }

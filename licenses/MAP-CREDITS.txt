@@ -1,0 +1,7 @@
+Map data used to draw the ground of this game
+- Coastlines, lakes and rivers: Natural Earth (public domain), https://www.naturalearthdata.com
+- Elevation: Terrain Tiles on AWS (Mapzen / Tilezen Joerd), https://registry.opendata.aws/terrain-tiles/
+  Includes ETOPO1 (NOAA, U.S. National Oceanic and Atmospheric Administration), GMTED2010 and SRTM (courtesy of the U.S. Geological Survey).
+  Full attribution: https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+- Land colours: NASA Blue Marble (public domain)
+The data was modified: shaded, recoloured and combined.
