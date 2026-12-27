@@ -46,10 +46,13 @@ function clamp() { z = Math.max(minZ(), Math.min(2.6, z)); const w = innerWidth/
 // الدقة: دقة الشاشة كاملة (لين 3x). إذا الجهاز ما لحق ننزّل الأرض أول ثم الكل، ونرجع نرفع إذا ارتاح
 let ease = 0; const EASE = [[1, 1], [.75, 1], [.6, .8], [.5, .67]];
 function size() { const d = Math.min(3, devicePixelRatio||1), [a, b] = EASE[ease]; D = Math.max(1, d*b); c.width = Math.round(innerWidth*D); c.height = Math.round(innerHeight*D); Ground.size(Math.round(innerWidth*Math.max(1, d*a)), Math.round(innerHeight*Math.max(1, d*a))); clamp(); }
-let fT = 0, fN = 0, fSum = 0, was = 0, lock = false;
-function pace(ms) { const d = ms - fT; fT = ms; if (lock || d > 1500 || d <= 0) return; fSum += d; if (++fN < 45) return; const a = fSum/fN; fN = fSum = 0;
+let fT = 0, fN = 0, fSum = 0, was = 0, lock = false, busy = 0, idle = 0, good = 0, tries = 0;
+function pace(ms) { const d = ms - fT; fT = ms; if (!open) idle = ms; else if (ms - idle < 12000) busy = ms + 2500;   // وقت التحميل ما ينحسب: الجهاز مشغول مو بطيء. وإذا طوّل (نت ضعيف) نرجع نقيس
+  if (ms < busy) { fN = fSum = was = good = 0; return; }
+  if (lock || d > 1500 || d <= 0) return; fSum += Math.min(d, 250); if (++fN < 45) return; const a = fSum/fN, took = fSum; fN = fSum = 0;   // تعليقة وحدة ما تنزّل الدقة
   if (was && a > was*.88) { ease--; lock = true; size(); return; }   // التنزيل ما فاد (مثل وضع توفير البطارية): رجّع الدقة
-  was = 0; if (a > 27 && ease < 3) { was = a; ease++; size(); } }
+  was = 0; if (a > 27 && ease < 3) { was = a; ease++; good = 0; size(); }
+  else if (!ease || a > 19) good = 0; else if (tries < 2 && (good += took) >= 6000) { good = 0; tries++; ease--; size(); } }   // مرتاح 6 ثواني ورا بعض: نرفع الدقة، ومرتين بالكثير عشان ما تتذبذب
 function flyTo(x, y, zz) { fly = { a:[cx,cy,z], b:[x,y,zz], t:performance.now() }; }
 const goHome = () => { const [x, y] = center(idx(s.me.capital)); flyTo(x, y + 20, HOME()); };
 const toCell = (px, py) => { const x = Math.floor((cx + (px - innerWidth/2)/z)/C), y = Math.floor((cy + (py - innerHeight/2)/z)/C); return x < 0 || y < 0 || x >= B.W || y >= B.H ? -1 : y*B.W + x; };
