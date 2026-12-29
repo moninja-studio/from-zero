@@ -3,9 +3,9 @@
 const GRID = typeof module !== 'undefined' ? require('./grid.js') : globalThis.GRID;
 const B = {
   W: GRID.W, H: GRID.H,
-  GOODS: ['dates','wool','clay','syrup','sadu','pottery','incense','perfume'], OLD: 6,   // أول 6 بضائع من العصر الأول
-  NAMES: { dates:'تمر', wool:'صوف', clay:'طين', syrup:'دبس', sadu:'سدو', pottery:'فخار', incense:'لبان', perfume:'عطر' },
-  BASE: { dates:2, wool:3, clay:2, syrup:9, sadu:13, pottery:8, incense:12, perfume:30 },
+  GOODS: ['dates','wool','clay','syrup','sadu','pottery','incense','perfume','pearl'], OLD: 6,   // أول 6 بضائع من العصر الأول
+  NAMES: { dates:'تمر', wool:'صوف', clay:'طين', syrup:'دبس', sadu:'سدو', pottery:'فخار', incense:'لبان', perfume:'عطر', pearl:'لؤلؤ' },
+  BASE: { dates:2, wool:3, clay:2, syrup:9, sadu:13, pottery:8, incense:12, perfume:30, pearl:42 },
   CAP: 40, AUTO_LOT: 3, AUTO_PRICE: 0.7, HOLD_LOSS: 2,   // HOLD_LOSS: كم ينزل عدّاد الفوز كل ثانية إذا راحت الصدارة
   BUILD: {
     road:     { name:'طريق', cost:5 },
@@ -21,14 +21,16 @@ const B = {
     // عصر القوافل
     khan:     { name:'خان', cost:250, on:'sand', workers:3, era:2 },     // كل خان يشغّل قافلة وحدة
     port:     { name:'ميناء', cost:200, shore:true, workers:3, era:2 },   // على الساحل. كل ميناء يشغّل سفينة وحدة
+    pearl:    { name:'مغاص لؤلؤ', cost:260, shore:true, out:'pearl', rate:0.06, workers:4, era:2 },   // على الساحل. الغواصين يوقفون والبحر هايج
     attar:    { name:'بيت العطور', cost:260, on:'sand', in:'incense', need:1, out:'perfume', rate:0.1, workers:4, era:2 },
   },
   // القافلة تحمل اللي تطلبه المدينة، وترجع بذهب ولبان. الأبعد يدفع أكثر، وبدون حراسة ممكن تنهب
   CAR: { load:12, every:90, base:1.5, far:0.02, incense:5, farIncense:0.12, wait:16, pace:0.9, guard:60, risk:0.3, want:['sadu','dates','pottery','wool','syrup'] },
   // السفينة بقافلتين: تشيل أكثر ورحلتها السالمة تنحسب بثنتين (trust)، بس رحلتها أطول والعاصفة تغرّق نص الحمولة. الرياح لها موسم: وقتين هادي ووقت هايج
   SHIP: { load:20, trust:2, wait:30, pace:0.55, far:0.026, incense:8, farIncense:0.13, storm:0.1, rough:0.55 }, WIND: { every:60, rough:2 }, HARBOR: 14,
+  DANA: { odds:0.08, gold:220 },   // الدانة: لؤلؤة نادرة تطلع بالحظ مع كل لؤلؤة، وتنباع على طول
   INLAND: { pace:0.85, risk:0.5 },   // المنطقة اللي ما هي على البحر: قوافلها أسرع وأأمن
-  PALACE: [700, 1300, 2200], PALACE_WIN: 2, PALACE_TRADE: 0.08, PALACE_ROOM: 6, PALACE_MOOD: 5,   // توسعة العاصمة
+  PALACE: [700, 1300, 2200], PALACE_WIN: 2, PALACE_TRADE: 0.08, PALACE_ROOM: 6, PALACE_MOOD: 5, PALACE_GROW: 1.45, PALACE_MORE: 0.03,   // توسعة العاصمة
   START_GOLD: 260, START_POP: 6,
   FOOD_PER_POP: 0.02,          // تمر بالثانية لكل ساكن
   DIST_LOSS: 0.04, MIN_EFF: 0.4,
@@ -38,19 +40,41 @@ const B = {
   MIN_PRICE: 0.35, MAX_PRICE: 1.8,
   ERA: { gold:1100, pop:22, sadu:12, pottery:12, syrup:12 }, ERA_PICK: 2,   // يكفي أي بضاعتين من الثلاث
   // عهد المدينة: أول دولة توصل لها قوافل سالمة بهذا العدد تكسبه لحالها. وجمع العهود طريق ثاني للفوز بدل تكبير العاصمة
-  PACT: { trips:2, win:3 }, PACT_LOVE: 1.4,   // PACT_LOVE: قد ايش المنافس يفضّل مدينة عهدها فاضي
+  PACT: { trips:2, win:3, last:600 }, PACT_LOVE: 1.4,   // PACT_LOVE: قد ايش المنافس يفضّل مدينة عهدها فاضي
   GIFT: 1.2,                   // طريق القوافل: زيادة على كل بيعة لأول من يدخل
+  AI_GROW: 6, AI_LATE: 1200, TITLE_GOLD: 100, JOY: 75, TITLE_EASE: { after:5400, every:60, by:0.01, min:0.3 },   // هدية كل لقب، والرضا اللي ينحسب للقب «محبوب الناس»
+  // الألقاب: كل لقب ياخذه أول من يوصل للرقم، وما ينتقل. إذا خلصت كلها يفوز صاحب أكثر ألقاب
+  TITLES: {
+    era:     { name:'رائد القوافل',  text:'أول من يدخل عصر القوافل', need:1 },
+    trade:   { name:'سيد التجارة',   text:'امسك صدارة التجارة', need:1 },
+    pacts:   { name:'صاحب العهود',   text:'عهود معك بنفس الوقت', need:3 },
+    town:    { name:'عامر الديرة',   text:'سكان', need:90 },
+    land:    { name:'سيد القوافل',   text:'قوافل رجعت سالمة', need:40 },
+    sea:     { name:'سيد البحر',     text:'سفن رجعت سالمة', need:16 },
+    offers:  { name:'وفيّ الكلمة',   text:'طلبيات سلمتها', need:12 },
+    syrup:   { name:'سيد الدبس',     text:'ذهب من بيع الدبس', need:9000 },
+    pottery: { name:'سيد الفخار',    text:'ذهب من بيع الفخار', need:9000 },
+    sadu:    { name:'سيد السدو',     text:'ذهب من بيع السدو', need:14000 },
+    perfume: { name:'سيد العطور',    text:'ذهب من بيع العطر', need:16000 },
+    pearl:   { name:'سيد اللؤلؤ',    text:'ذهب من بيع اللؤلؤ', need:5000 },
+    joy:     { name:'محبوب الناس',   text:'دقايق والناس راضين', need:15 },
+    palace:  { name:'العاصمة العظيمة', text:'توسعات العاصمة', need:9 },
+    gold:    { name:'بيت المال',     text:'ذهب عندك بنفس الوقت', need:30000 },
+  },
   SHARE_HOLD: 60, TRADE_MEMORY: 0.995,
   // حسب عدد الدول: [نسبة الفوز، أقل نسبة بعد ما تنزل، نزول السعر مع كل وحدة]
   FIELD: { 2:[0.55, 0.505, 1], 5:[0.34, 0.215, 0.5] },
-  LEVEL: { easy:{ name:'سهل', slow:4.5 }, normal:{ name:'عادي', slow:1.35 }, hard:{ name:'صعب', slow:1 } },   // بطء المنافسين
+  LEVEL: { easy:{ name:'سهل', slow:4.5 }, normal:{ name:'عادي', slow:1.6 }, hard:{ name:'صعب', slow:1 } },   // بطء المنافسين
   LATE_DISCOUNT: 0.1,          // كل دولة سبقتك للعصر ترخّصه عليك (المتأخر يتعلم أسرع)
-  // طبائع المنافسين: every كل كم ثانية يتصرف، floor أقل سعر يبيع عليه، offer بعد كم ثانية يخطف الطلبية
+  // الشخصيات: تختار وحدة والأربع الباقين منافسينك. fx تنطبق على اللاعب وعلى المنافس: sell سعر البيع، build سعر البناء، mood الرضا،
+  // pace وقت الرحلة، risk خطر الطريق، crisis ضرر الأزمة، gold ذهب البداية، grow سرعة زيادة السكان، eat أكل التمر. she للأسماء المؤنثة
+  // طبايعهم كمنافسين: every كل كم ثانية يتصرف، floor أقل سعر يبيع عليه، offer بعد كم ثانية يخطف الطلبية
   TYPE: {
-    trader:  { name:'التاجر',  about:'يبيع بسرعة ويخطف الطلبيات. لا تتأخر عليها', every:6, floor:0.6, offer:22, homes:28, plan:[['farm',2],['pit',1],['pasture',1],['kiln',1],['loom',1],['press',1],['farm',3],['pasture',2],['pit',2],['souq',1],['kiln',2]] },
-    builder: { name:'البنّاء', about:'بطيء بالبداية ومدينته تكبر. خطير إذا طوّلت الجولة', every:9, floor:0.8, offer:45, homes:30, plan:[['farm',2],['pit',1],['pasture',1],['kiln',1],['loom',1],['press',1],['well',1],['farm',3],['pit',2],['pasture',2],['souq',1],['kiln',2],['farm',4],['loom',2]] },
-    racer:   { name:'المستعجل', about:'يركض للعصر الجاي عشان الهدية. اسبقه', every:5, floor:0.55, offer:35, homes:24, plan:[['farm',2],['pit',1],['kiln',1],['pasture',1],['loom',1],['press',1],['farm',3],['pasture',2],['pit',2]] },
-    careful: { name:'الحذر',   about:'يستعد للأزمات وما يبيع إلا على سعر زين', every:6, floor:0.75, offer:40, pays:true, homes:30, plan:[['farm',2],['pit',1],['pasture',1],['kiln',1],['loom',1],['press',1],['well',1],['farm',3],['pasture',2],['souq',1],['pit',2],['loom',2],['kiln',2]] },
+    trader:  { name:'غانم', job:'التاجر', up:'يبيع أغلى بـ15٪', down:'ناسه أقل رضا', fx:{ sell:1.15, mood:-14 }, about:'يخطف الطلبيات بسرعة، وناسه أقل رضا', every:6, floor:0.6, offer:22, homes:28, plan:[['farm',2],['pit',1],['pasture',1],['kiln',1],['loom',1],['press',1],['farm',3],['pasture',2],['pit',2],['souq',1],['kiln',2]] },
+    builder: { name:'سعد', job:'البنّاء', up:'يبني أرخص بـ20٪', down:'يبيع أرخص بـ10٪', fx:{ build:0.8, sell:0.9 }, about:'مدينته تكبر مع الوقت، ويبيع أرخص', every:9, floor:0.8, offer:45, homes:30, plan:[['farm',2],['pit',1],['pasture',1],['kiln',1],['loom',1],['press',1],['well',1],['farm',3],['pit',2],['pasture',2],['souq',1],['kiln',2],['farm',4],['loom',2]] },
+    racer:   { name:'مسفر', job:'الرحّال', up:'قوافله وسفنه أسرع بالربع', down:'خطر الطريق عليه أكثر بالنص', fx:{ pace:0.75, risk:1.5 }, about:'يركض للعصر الجديد وللعهود، وينتهب كثير', every:5, floor:0.55, offer:35, homes:24, plan:[['farm',2],['pit',1],['kiln',1],['pasture',1],['loom',1],['press',1],['farm',3],['pasture',2],['pit',2]] },
+    careful: { name:'رشيد', job:'الحكيم', up:'الأزمات تضره وتكلفه النص', down:'يبدا بذهب أقل بالعُشر', fx:{ crisis:0.5, gold:0.9 }, about:'ما تهزه الأزمات، وما يبيع إلا على سعر زين', every:6, floor:0.75, offer:40, pays:true, homes:30, plan:[['farm',2],['pit',1],['pasture',1],['kiln',1],['loom',1],['press',1],['well',1],['farm',3],['pasture',2],['souq',1],['pit',2],['loom',2],['kiln',2]] },
+    kind:    { name:'مزنة', she:true, job:'الكريمة', up:'ناسها أرضى ويزيدون أسرع', down:'ناسها ياكلون تمر أكثر بالربع', fx:{ mood:8, grow:0.75, eat:1.25 }, about:'الناس يحبونها ومدينتها تزيد بسرعة، وتحتاج تمر كثير', every:7, floor:0.7, offer:38, homes:30, plan:[['farm',2],['pit',1],['pasture',1],['kiln',1],['loom',1],['press',1],['well',1],['farm',3],['pasture',2],['souq',1],['pit',2],['loom',2],['kiln',2]] },
   },
   WELL_NEAR: 3, WELL_BONUS: 0.25, SOUQ_DROP: 0.7,
   // السكان: يجون إذا فيه مكان ورضا، ويمشون إذا زعلوا
@@ -82,7 +106,7 @@ const nation = () => ({ gold:B.START_GOLD, pop:B.START_POP, store:Object.fromEnt
   region:null, capital:null, room:B.START_POP, happy:55, fx:{}, lost:[], era:1, palace:0, cars:[], khans:0, ports:[], trust:{}, gift:false, trade:0, hunger:false,
   stat:{ hunger:0, idle:0, offers:0, eraAt:0, sold:{} } });
 const all = s => ['me', ...s.rivals];
-const nameOf = (s, who) => who === 'me' ? 'أنت' : B.REGION[s[who].region].name;
+const nameOf = (s, who) => who === 'me' ? 'أنت' : B.TYPE[s[who].type].name;
 
 // فهرس: وش يملك كل واحد، بدل ما ندوّر الخريطة كلها كل ثانية
 const INDEX = new WeakMap();
@@ -92,7 +116,7 @@ const count = (s, who, t) => { let k = 0; for (const i of own(s, who)) if (s.map
 
 function create(seed, rivals = 4, level = 'normal') {
   const s = { level, seed: seed >>> 0 || 1, t:0, me:nation(), rivals:Array.from({ length:rivals }, (_, i) => 'r' + (i+1)), price:Object.fromEntries(B.GOODS.map(g => [g,1])),
-    offer:null, event:null, news:[], hold:{}, winner:null, firstEra:null, pacts:{} };
+    offer:null, event:null, news:[], hold:{}, winner:null, firstEra:null, pacts:{}, pactEnd:{}, titles:{} };
   for (const r of s.rivals) s[r] = nation();
   s.map = makeMap();
   return s;
@@ -101,13 +125,19 @@ function create(seed, rivals = 4, level = 'normal') {
 const say = (s, text) => { s.news.unshift(text); s.news.length = Math.min(s.news.length, 6); };
 
 // تبدا من منطقة، والمنافسين ياخذون الباقي بطبائع مختلفة
-function settle(s, who, region) {
+// ميزة الشخصية وسلبيتها. اللي بدون شخصية (لعبة محفوظة قديمة) ما يتغير عليه شي
+const fx = (n, k, none = 1) => B.TYPE[n.type]?.fx?.[k] ?? none;
+const costOf = (n, t) => Math.round(B.BUILD[t].cost * fx(n, 'build'));
+// فعل الشخصية: خطف أو خطفت
+const did = (s, who, verb) => verb + (B.TYPE[s[who].type]?.she ? 'ت' : '');
+function settle(s, who, region, type) {
   const p = GRID.start[region];
   if (!p || s[who].capital || at(s, ...p).b) return false;
   put(s, p[1]*B.W+p[0], 'capital', who); s[who].capital = p; s[who].region = region;
+  if (type) s[who].type = type; s[who].gold = Math.round(s[who].gold * fx(s[who], 'gold'));
   if (who === 'me') {
-    const rest = Object.keys(GRID.start).filter(k => k !== region), types = Object.keys(B.TYPE), take = l => l.splice(Math.floor(rng(s) * l.length), 1)[0];
-    for (const r of s.rivals) { s[r].type = take(types); settle(s, r, take(rest)); }
+    const rest = Object.keys(GRID.start).filter(k => k !== region), types = Object.keys(B.TYPE).filter(k => k !== type), take = l => l.splice(Math.floor(rng(s) * l.length), 1)[0];
+    for (const r of s.rivals) { settle(s, r, take(rest), take(types)); }
   }
   return true;
 }
@@ -156,23 +186,25 @@ function canBuild(s, who, type, x, y) {
   if (blocked(c)) return c.land === 'sea' ? 'بحر' : 'جبل';
   if (def.shore && !shore(y*B.W+x)) return def.name + ' ما ينبني إلا على ساحل البحر';
   if (def.on && c.land !== def.on) return def.name + ' ما ينبني هنا';
-  if (n.gold < def.cost) return 'الذهب ما يكفي';
+  if (n.gold < costOf(n, type)) return 'الذهب ما يكفي';
   if (!near(x, y).some(([a,b]) => { const o = at(s,a,b); return o.owner === who && (type === 'road' ? o.b : ['road','capital'].includes(o.b)); })) return type === 'road' ? 'لازم يكون جنب شي تملكه' : 'لازم يكون جنب طريق أو العاصمة';
   return null;
 }
 function build(s, who, type, x, y) {
   const err = canBuild(s, who, type, x, y); if (err) return err;
-  put(s, y*B.W+x, type, who); s[who].gold -= B.BUILD[type].cost;
+  put(s, y*B.W+x, type, who); s[who].gold -= costOf(s[who], type);
   if (B.BUILD[type].pop) s[who].room += B.BUILD[type].pop;
   return null;
 }
 function remove(s, x, y) {
   const c = at(s, x, y); if (c.owner !== 'me' || c.b === 'capital' || !c.b) return false;
   if (B.BUILD[c.b].pop) { s.me.room -= B.BUILD[c.b].pop; s.me.pop = Math.min(s.me.pop, s.me.room); }
-  s.me.gold += Math.floor(B.BUILD[c.b].cost / 2); put(s, y*B.W+x, null); return true;
+  s.me.gold += Math.floor(costOf(s.me, c.b) / 2); put(s, y*B.W+x, null); return true;
 }
 
-const bonus = (s, who) => (s[who].gift ? B.GIFT : 1) * (B.REGION[s[who].region].trade || 1) * (1 + B.PALACE_TRADE * s[who].palace);
+const bonus = (s, who) => fx(s[who], 'sell') * (s[who].gift ? B.GIFT : 1) * (B.REGION[s[who].region].trade || 1) * (1 + B.PALACE_TRADE * Math.min(3, s[who].palace) + B.PALACE_MORE * Math.max(0, s[who].palace - 3));
+// سعر التوسعة الجاية: أول ثلاث من الجدول، وبعدها تغلى بدون نهاية
+const palaceCost = n => B.PALACE[n.palace] ?? Math.round(B.PALACE.at(-1) * B.PALACE_GROW ** (n.palace - B.PALACE.length + 1) / 100) * 100;
 const field = s => B.FIELD[s.rivals.length + 1];
 function sell(s, who, good, qty = B.SELL_LOT) {
   const n = s[who], q = Math.min(qty, Math.floor(n.store[good])); if (q <= 0) return 0;
@@ -186,7 +218,7 @@ function sell(s, who, good, qty = B.SELL_LOT) {
 }
 function takeOffer(s, who = 'me') {
   const o = s.offer, n = s[who]; if (!o || n.store[o.good] < o.qty) return false;
-  n.store[o.good] -= o.qty; n.gold += o.pay; n.trade += o.pay; n.stat.offers++; n.stat.sold[o.good] = (n.stat.sold[o.good] || 0) + o.pay; s.offer = null; say(s, who === 'me' ? 'سلّمت الطلبية' : nameOf(s, who) + ' خطف الطلبية'); return true;
+  n.store[o.good] -= o.qty; n.gold += o.pay; n.trade += o.pay; n.stat.offers++; n.stat.sold[o.good] = (n.stat.sold[o.good] || 0) + o.pay; s.offer = null; say(s, who === 'me' ? 'سلّمت الطلبية' : nameOf(s, who) + ' ' + did(s, who, 'خطف') + ' الطلبية'); return true;
 }
 
 // وش يحتاج العصر الجاي: ينقص الذهب إذا فيه دول سبقتك
@@ -201,7 +233,7 @@ function advance(s, who) {
   const n = s[who]; if (n.era > 1 || eraMissing(s, who).length) return false;
   n.gold -= eraNeed(s, who).gold; for (const k of eraGoods(s, who).sort((a, b) => n.store[b] - n.store[a]).slice(0, B.ERA_PICK)) n.store[k] -= B.ERA[k];
   n.era = 2; n.stat.eraAt = s.t;
-  if (!s.firstEra) { s.firstEra = who; n.gift = true; say(s, who==='me' ? 'أنت أول من دخل عصر القوافل! هديتك: طريق القوافل (+20٪)' : nameOf(s, who) + ' سبق لعصر القوافل وأخذ الهدية'); }
+  if (!s.firstEra) { s.firstEra = who; n.gift = true; say(s, who==='me' ? 'أنت أول من دخل عصر القوافل! هديتك: طريق القوافل (+20٪)' : nameOf(s, who) + ' ' + did(s, who, 'سبق') + ' لعصر القوافل وأخذ الهدية'); }
   else say(s, who==='me' ? 'دخلت عصر القوافل' : nameOf(s, who) + ' دخل عصر القوافل');
   return true;
 }
@@ -212,16 +244,32 @@ const pactSum = (s, who, k, start, f) => pactsOf(s, who).reduce((a, r) => B.REGI
 const canWin = (s, who) => s[who].era > 1 && (s[who].palace >= B.PALACE_WIN || pactsOf(s, who).length >= B.PACT.win);
 function trust(s, who, r, k = 1) { // وصلت قافلة سالمة
   if (s.pacts[r]) return; const n = s[who]; n.trust[r] = Math.min(B.PACT.trips, (n.trust[r] || 0) + k); if (n.trust[r] < B.PACT.trips) return;
-  s.pacts[r] = who; say(s, who === 'me' ? `كسبت عهد ${B.REGION[r].name}: ${B.REGION[r].pact.text}` : `${nameOf(s, who)} كسب عهد ${B.REGION[r].name}`);
+  s.pacts[r] = who; s.pactEnd[r] = s.t + B.PACT.last; say(s, who === 'me' ? `كسبت عهد ${B.REGION[r].name}: ${B.REGION[r].pact.text}` : `${nameOf(s, who)} كسب عهد ${B.REGION[r].name}`);
 }
+
+// كم وصلت الدولة في كل لقب
+const sold = g => (s, n) => n.stat.sold[g] || 0;
+const SCORE = { era:(s, n, who) => s.firstEra === who ? 1 : 0, trade:(s, n, who) => (s.hold[who] || 0) / holdNeed(s) * .99, pacts:(s, n, who) => pactsOf(s, who).length, town:(s, n) => n.pop, land:(s, n) => n.stat.land || 0, sea:(s, n) => n.stat.sea || 0, offers:(s, n) => n.stat.offers, syrup:sold('syrup'), pottery:sold('pottery'), sadu:sold('sadu'), perfume:sold('perfume'), pearl:sold('pearl'), joy:(s, n) => (n.stat.joy || 0) / 60, palace:(s, n) => n.palace, gold:(s, n) => n.gold };
+// بعد ساعة ونص تخف شروط الألقاب الباقية شوي شوي، عشان ما يعلق لقب للأبد
+const titleNeed = (s, id) => { const E = B.TITLE_EASE, q = B.TITLES[id].need; return q <= 3 ? q : Math.ceil(q * Math.max(E.min, 1 - Math.max(0, s.t - E.after) / E.every * E.by)); };
+const score = (s, who, id) => s.titles[id] === who ? titleNeed(s, id) : SCORE[id](s, s[who], who), titlesOf = (s, who) => Object.keys(s.titles).filter(k => s.titles[k] === who);
+function grant(s, id, who) { s.titles[id] = who; s.lastTitle = { id, who, t:s.t }; s[who].gold += B.TITLE_GOLD; say(s, who === 'me' ? `كسبت لقب «${B.TITLES[id].name}»! +${B.TITLE_GOLD} ذهب` : `${nameOf(s, who)} ${did(s, who, 'كسب')} لقب «${B.TITLES[id].name}»`); }
+// الترتيب بعدد الألقاب، والتعادل ينحسم بالعاصمة الأكبر ثم بالتجارة
+const podium = s => all(s).map(who => ({ who, n:titlesOf(s, who).length })).sort((a, b) => b.n - a.n || s[b.who].palace - s[a.who].palace || s[b.who].trade - s[a.who].trade);
+function award(s) { for (const w of all(s)) if (s[w].era > 1 && s[w].happy >= B.JOY) s[w].stat.joy = (s[w].stat.joy || 0) + 1;
+  for (const id in B.TITLES) { if (s.titles[id]) continue; const top = all(s).map(w => [score(s, w, id), w]).sort((a, b) => b[0] - a[0])[0]; if (top[0] >= titleNeed(s, id)) grant(s, id, top[1]); }
+  if (!s.winner && Object.keys(B.TITLES).every(id => s.titles[id])) { s.winner = podium(s)[0].who; say(s, s.winner === 'me' ? 'خلصت الألقاب وأنت صاحب أكثرها. فزت!' : `خلصت الألقاب، و${nameOf(s, s.winner)} صاحب أكثرها`); } }
+
+// العهد له مدة، وبعدها المدينة تختار من جديد والكل يبدا من الصفر معها
+function renewPacts(s) { for (const r of Object.keys(s.pacts)) { s.pactEnd[r] ??= s.t + B.PACT.last; if (s.t < s.pactEnd[r]) continue; const who = s.pacts[r]; delete s.pacts[r]; delete s.pactEnd[r]; for (const w of all(s)) s[w].trust[r] = 0; say(s, `انتهى ${who === 'me' ? 'عهدك' : 'عهد ' + nameOf(s, who)} مع ${B.REGION[r].name}. أول من يوصّل لها ياخذه`); } }
 
 // القوافل: كل مدينة تطلب بضاعة، والطلب يتغير كل دقيقة ونص
 const wants = (s, region) => B.CAR.want[(Object.keys(B.REGION).indexOf(region) + Math.floor(s.t / B.CAR.every)) % B.CAR.want.length];
 function trip(s, who, to, sea) {
-  if (sea) { const n = s[who], S = B.SHIP, leg = seaLeg(s, who, to); if (!leg) return null; const far = leg[1].length, good = wants(s, to), time = Math.round((S.wait + far * S.pace) * pactSum(s, who, 'pace', 1, (a, v) => a * v));
-    return { to, good, sea:true, port:leg[0], qty:S.load, pay: Math.round(S.load * B.BASE[good] * (B.CAR.base + far * S.far) * bonus(s, who) * pactSum(s, who, 'pay', 1, (a, v) => a * v)), incense: Math.round(S.incense + far * S.farIncense) + pactSum(s, who, 'incense', 0, (a, v) => a + v), time, risk: rough(s.t + Math.floor(time / 2)) ? S.rough : S.storm }; }
+  if (sea) { const n = s[who], S = B.SHIP, leg = seaLeg(s, who, to); if (!leg) return null; const far = leg[1].length, good = wants(s, to), time = Math.round((S.wait + far * S.pace) * fx(n, 'pace') * pactSum(s, who, 'pace', 1, (a, v) => a * v));
+    return { to, good, sea:true, port:leg[0], qty:S.load, pay: Math.round(S.load * B.BASE[good] * (B.CAR.base + far * S.far) * bonus(s, who) * pactSum(s, who, 'pay', 1, (a, v) => a * v)), incense: Math.round(S.incense + far * S.farIncense) + pactSum(s, who, 'incense', 0, (a, v) => a + v), time, risk: Math.min(.85, (rough(s.t + Math.floor(time / 2)) ? S.rough : S.storm) * fx(n, 'risk')) }; }
   const n = s[who], C = B.CAR, [a, b] = [GRID.start[n.region], GRID.start[to]], far = Math.hypot(a[0]-b[0], a[1]-b[1]), good = wants(s, to);
-  return { to, good, qty: C.load, pay: Math.round(C.load * B.BASE[good] * (C.base + far * C.far) * bonus(s, who) * pactSum(s, who, 'pay', 1, (a, v) => a * v)), incense: Math.round(C.incense + far * C.farIncense) + pactSum(s, who, 'incense', 0, (a, v) => a + v), time: Math.round((C.wait + far * C.pace) * (B.REGION[n.region].coast ? 1 : B.INLAND.pace) * pactSum(s, who, 'pace', 1, (a, v) => a * v)) };
+  return { to, good, qty: C.load, pay: Math.round(C.load * B.BASE[good] * (C.base + far * C.far) * bonus(s, who) * pactSum(s, who, 'pay', 1, (a, v) => a * v)), incense: Math.round(C.incense + far * C.farIncense) + pactSum(s, who, 'incense', 0, (a, v) => a + v), time: Math.round((C.wait + far * C.pace) * fx(n, 'pace') * (B.REGION[n.region].coast ? 1 : B.INLAND.pace) * pactSum(s, who, 'pace', 1, (a, v) => a * v)) };
 }
 function sendWhy(s, who, to, guard, sea) {
   const n = s[who], q = trip(s, who, to, sea);
@@ -244,11 +292,12 @@ function caravans(s, who) {
   for (const c of n.cars) {
     const age = s.t - c.from;
     if (c.sea && age === Math.floor(c.time / 2) && rng(s) < c.risk) { c.robbed = true; c.pay = Math.round(c.pay / 2); c.incense = Math.floor(c.incense / 2); if (who === 'me') say(s, 'العاصفة غرّقت نص حمولة سفينة ' + B.REGION[c.to].name); }
-    if (!c.sea && age === Math.floor(c.time / 2) && !c.guard && rng(s) < B.CAR.risk * (B.REGION[n.region].coast ? 1 : B.INLAND.risk)) { c.robbed = true; c.pay = Math.round(c.pay / 2); c.incense = Math.floor(c.incense / 2); if (who === 'me') say(s, 'قطاع طرق نهبوا نص قافلة ' + B.REGION[c.to].name); }
+    if (!c.sea && age === Math.floor(c.time / 2) && !c.guard && rng(s) < B.CAR.risk * fx(n, 'risk') * (B.REGION[n.region].coast ? 1 : B.INLAND.risk)) { c.robbed = true; c.pay = Math.round(c.pay / 2); c.incense = Math.floor(c.incense / 2); if (who === 'me') say(s, 'قطاع طرق نهبوا نص قافلة ' + B.REGION[c.to].name); }
     if (age < c.time) continue;
     c.done = true; n.gold += c.pay; n.trade += c.pay; n.stat.cars = (n.stat.cars || 0) + 1; n.stat.carGold = (n.stat.carGold || 0) + c.pay;
     n.store.incense = Math.min(B.CAP, n.store.incense + c.incense);
     if (who === 'me') say(s, `رجعت ${c.sea ? 'سفينة' : 'قافلة'} ${B.REGION[c.to].name}: ${c.pay} ذهب و${c.incense} لبان`);
+    if (!c.robbed) n.stat[c.sea ? 'sea' : 'land'] = (n.stat[c.sea ? 'sea' : 'land'] || 0) + 1;
     if (!c.robbed) trust(s, who, c.to, c.sea ? B.SHIP.trust : 1);
   }
   n.cars = n.cars.filter(c => !c.done);
@@ -260,8 +309,8 @@ function autoSend(s, who) {
   if (best) send(s, who, best.to, s[who].gold > 300 && s[who].type !== 'racer', best.sea);
 }
 function palace(s, who) {
-  const n = s[who], cost = B.PALACE[n.palace]; if (n.era < 2 || !cost || n.gold < cost) return false;
-  n.gold -= cost; n.palace++; n.room += B.PALACE_ROOM; say(s, who === 'me' ? 'كبرت عاصمتك!' : nameOf(s, who) + ' كبّر عاصمته'); return true;
+  const n = s[who], cost = palaceCost(n); if (n.era < 2 || n.gold < cost) return false;
+  n.gold -= cost; n.palace++; n.room += B.PALACE_ROOM; say(s, who === 'me' ? 'كبرت عاصمتك!' : nameOf(s, who) + (B.TYPE[s[who].type].she ? ' كبّرت عاصمتها' : ' كبّر عاصمته')); return true;
 }
 
 function produce(s, who) {
@@ -277,21 +326,23 @@ function produce(s, who) {
     const def = B.BUILD[s.map[i].b]; if (!def?.workers) continue;
     if (free < def.workers) { n.state[i] = 'workers'; continue; }
     if (!def.out) { free -= def.workers; s.map[i].b === 'port' ? n.ports.push(i) : n.khans++; continue; }
+    if (s.map[i].b === 'pearl' && rough(s.t)) { n.state[i] = 'sea'; continue; }
     let q = def.rate * (good[s.map[i].b] || 1) * pact(s.map[i].b) * boost(i) * eff * Math.max(B.MIN_EFF, 1 - B.DIST_LOSS * (dist - 1));
     q = Math.min(q, B.CAP - n.store[def.out]);
     if (q <= 0) { n.state[i] = 'full'; continue; }
     if (def.in) q = Math.min(q, n.store[def.in] / def.need);
     if (q <= 0.001) { n.state[i] = 'input'; continue; }
     free -= def.workers;
+    if (def.out === 'pearl' && Math.floor(n.store.pearl + q) > Math.floor(n.store.pearl) && rng(s) < B.DANA.odds) { const v = Math.round(B.DANA.gold * bonus(s, who)); n.gold += v; n.trade += v; n.stat.dana = (n.stat.dana || 0) + 1; n.stat.danaAt = i; if (who === 'me') say(s, `الغواصين لقوا دانة! +${v} ذهب`); }
     n.store[def.out] += q; if (def.in) n.store[def.in] -= q * def.need;
   }
-  const food = n.pop * B.FOOD_PER_POP;
+  const food = n.pop * B.FOOD_PER_POP * fx(n, 'eat');
   n.hunger = n.store.dates < food; if (n.hunger) n.stat.hunger++; if (Object.values(n.state).includes('workers')) n.stat.idle++;
   n.store.dates = Math.max(0, n.store.dates - food);
-  let mood = B.MOOD_BASE - (n.hunger ? B.MOOD_HUNGER : 0) + (n.fx.party > s.t ? 20 : 0) + n.palace * B.PALACE_MOOD;
+  let mood = B.MOOD_BASE + fx(n, 'mood', 0) - (n.hunger ? B.MOOD_HUNGER : 0) + (n.fx.party > s.t ? 20 : 0) + Math.min(3, n.palace) * B.PALACE_MOOD;
   for (const [g, v] of Object.entries(B.WANT)) if (n.store[g] >= 1) { mood += v; n.store[g] -= n.pop * B.WANT_USE; }
   n.happy += Math.sign(mood - n.happy) * Math.min(B.MOOD_SPEED, Math.abs(mood - n.happy));
-  if (s.t % B.GROW_EVERY === 0) { if (n.pop < n.room && n.happy >= B.GROW_MIN) n.pop++; else if (n.happy < B.LEAVE_AT && n.pop > 4) n.pop--; }
+  if (s.t % Math.round(B.GROW_EVERY * fx(n, 'grow')) === 0) { if (n.pop < n.room && n.happy >= B.GROW_MIN) n.pop++; else if (n.happy < B.LEAVE_AT && n.pop > 4) n.pop--; }
 }
 
 // أقصر طريق من شبكة الدولة إلى خانة مناسبة. يبني خطوة وحدة.
@@ -309,14 +360,15 @@ function autoPlace(s, who, type) {
       if ((def.shore ? shore(j) !== undefined : c.land === def.on) && hub(i)) {
         const path = []; for (let k = i; k >= 0 && !mine(k); k = prev.get(k)) path.unshift(k);
         const step = path.length ? path[0] : j, t = path.length ? 'road' : type;
-        return !build(s, who, t, step % B.W, Math.floor(step / B.W)) || s[who].gold < B.BUILD[t].cost;
+        return !build(s, who, t, step % B.W, Math.floor(step / B.W)) || s[who].gold < costOf(s[who], t);
       }
       q.push(j);
     }
   }
   return false;
 }
-const ERA2 = [['khan',1],['attar',1],['khan',2],['khan',3]], ERA2_SEA = [['khan',1],['port',1],['attar',1],['khan',2],['port',2]];
+const GROW = [['farm',2],['well',1],['loom',1],['kiln',1],['press',1],['pasture',1],['pit',1],['attar',1]];   // العدد بعد ثالث توسعة، ويزيد واحد مع كل توسعة
+const ERA2 = [['khan',1],['attar',1],['khan',2],['khan',3]], ERA2_SEA = [['khan',1],['port',1],['attar',1],['pearl',1],['khan',2],['port',2]];
 const PLAN = [['farm',2],['pit',1],['pasture',1],['kiln',1],['loom',1],['press',1],['well',1],['farm',3],['pasture',2],['souq',1],['pit',2]];
 const jobsOf = (s, who) => { let k = 0; for (const i of own(s, who)) k += B.BUILD[s.map[i].b]?.workers || 0; return k; };
 function autoBuild(s, who, type = B.TYPE[s[who].type]) {
@@ -327,47 +379,49 @@ function autoBuild(s, who, type = B.TYPE[s[who].type]) {
   for (const [t, k] of type?.plan || PLAN)
     if (have(t) < k && autoPlace(s, who, t)) return true;
   if (n.era > 1) for (const [t, k] of B.REGION[n.region].coast ? ERA2_SEA : ERA2)
-    if (have(t) < k && n.gold > B.BUILD[t].cost && autoPlace(s, who, t)) return true;
-  return n.room < (type?.homes || B.ERA.pop + 4) + (n.era > 1 ? 16 : 0) && autoPlace(s, who, 'house');
+    if (have(t) < k && n.gold > costOf(n, t) && autoPlace(s, who, t)) return true;
+  // المدينة تكبر مع كل توسعة للعاصمة، عشان المنافس ما يوقف بنص اللعبة
+  const k = who !== 'me' && s.t < B.AI_LATE ? 0 : Math.min(B.AI_GROW, n.palace - 2); if (k > 0) for (const [t, m] of GROW) if (have(t) < m + k && n.gold > costOf(n, t) * 2 && autoPlace(s, who, t)) return true;
+  return n.room < (type?.homes || B.ERA.pop + 4) + (n.era > 1 ? 16 : 0) + Math.max(0, k) * 12 && autoPlace(s, who, 'house');
 }
 
 // الأزمات والفرص: كل وحدة قرار من خيارين، وإذا سكتّ يصير الخيار الثاني
 // العاصفة ما تلمس الطرق اللاصقة بالعاصمة، عشان ما تنقطع المدينة كلها
 const roadsOf = (s, who) => { const [X, Y] = s[who].capital; return [...own(s, who)].sort((a, b) => a - b).flatMap(i => s.map[i].b === 'road' && Math.abs(i%B.W - X) + Math.abs(Math.floor(i/B.W) - Y) > 1 ? [i] : []); };
 const EVENTS = {
-  drought: { name:'جفاف', text:'المطر انقطع. النخل بينتج الثلث لمدة دقيقة، والقريب من بئر يتحمل أكثر.', yes:'جب موية', no:'نصبر', cost:90, bad:(s, n) => { n.fx.drought = s.t + 60; } },
-  storm:   { name:'عاصفة رملية', text:'الرمل بيطمر من طرقك، والمباني اللي وراها بتنقطع.', yes:'احمِ الطرق', no:'أصلحها بنفسي', cost:60, ok:(s, who) => roadsOf(s, who).length >= 6, bad:(s, n, who) => { const r = roadsOf(s, who); n.lost = []; for (let k = 0; k < 3 && r.length; k++) { const i = r.splice(Math.floor(rng(s) * r.length), 1)[0]; put(s, i, null); n.lost.push(i); } } },
-  locust:  { name:'جراد', text:'الجراد وصل لمخزن التمر، وبياكل ثلثينه.', yes:'اطردوه بالدخان', no:'نخليه', cost:50, ok:(s, who) => s[who].store.dates > 12, bad:(s, n) => { n.store.dates /= 3; } },
-  sick:    { name:'مرض', text:'المرض انتشر بين الناس، وبتخسر 4 من السكان.', yes:'جب أطباء', no:'يعدّي لحاله', cost:100, ok:(s, who) => s[who].pop >= 12, bad:(s, n) => { n.pop -= 4; n.happy -= 10; } },
+  drought: { name:'جفاف', text:'المطر انقطع. النخل بينتج الثلث لمدة دقيقة، والقريب من بئر يتحمل أكثر.', yes:'جب موية', no:'نصبر', cost:90, bad:(s, n) => { n.fx.drought = s.t + 60 * fx(n, 'crisis'); } },
+  storm:   { name:'عاصفة رملية', text:'الرمل بيطمر من طرقك، والمباني اللي وراها بتنقطع.', yes:'احمِ الطرق', no:'أصلحها بنفسي', cost:60, ok:(s, who) => roadsOf(s, who).length >= 6, bad:(s, n, who) => { const r = roadsOf(s, who); n.lost = []; for (let k = 0; k < Math.ceil(3 * fx(n, 'crisis')) && r.length; k++) { const i = r.splice(Math.floor(rng(s) * r.length), 1)[0]; put(s, i, null); n.lost.push(i); } } },
+  locust:  { name:'جراد', text:'الجراد وصل لمخزن التمر، وبياكل ثلثينه.', yes:'اطردوه بالدخان', no:'نخليه', cost:50, ok:(s, who) => s[who].store.dates > 12, bad:(s, n) => { n.store.dates *= 1 - 2 / 3 * fx(n, 'crisis'); } },
+  sick:    { name:'مرض', text:'المرض انتشر بين الناس، وبتخسر 4 من السكان.', yes:'جب أطباء', no:'يعدّي لحاله', cost:100, ok:(s, who) => s[who].pop >= 12, bad:(s, n) => { n.pop -= 4 * fx(n, 'crisis'); n.happy -= 10 * fx(n, 'crisis'); } },
   guests:  { name:'ضيوف', text:'قافلة تعبانة تطلب 10 تمر. إكرامهم يرفع رضا الناس.', yes:'أكرمهم', no:'اعتذر لهم', give:['dates', 10], good:(s, n) => { n.happy = Math.min(100, n.happy + 18); }, bad:(s, n) => { n.happy -= 8; } },
   wedding: { name:'عرس كبير', text:'أهل المدينة يبون 6 دبس لعرس. الفرح يرفع الرضا دقيقة ونص.', yes:'على حسابي', no:'ما أقدر', give:['syrup', 6], ok:(s, who) => count(s, who, 'press') > 0, good:(s, n) => { n.fx.party = s.t + 90; }, bad:(s, n) => { n.happy -= 6; } },
   master:  { name:'صانع مشهور', text:'صانع ماهر يعرض يدرّب ورشك: إنتاجها يزيد الثلث لمدة دقيقة ونص.', yes:'وظّفه', no:'مو الحين', cost:120, ok:(s, who) => count(s, who, 'press') + count(s, who, 'loom') + count(s, who, 'kiln') > 0, good:(s, n) => { n.fx.master = s.t + 90; } },
   bargain: { name:'بضاعة رخيصة', text:'تاجر مستعجل يبيع 15 صوف و15 طين بنص السعر.', yes:'اشترِ', no:'ما أحتاج', cost:38, good:(s, n) => { for (const g of ['wool','clay']) n.store[g] = Math.min(B.CAP, n.store[g] + 15); } },
 };
-const eventCost = (s, e) => e.cost ? Math.round(e.cost * (1 + Math.min(2, s.t / 600)) / 5) * 5 : 0;
-const canPay = (s, who, id) => { const e = EVENTS[id], n = s[who]; return e.give ? n.store[e.give[0]] >= e.give[1] : n.gold >= eventCost(s, e); };
+const eventCost = (s, e, who = 'me') => e.cost ? Math.round(e.cost * (e.bad ? fx(s[who], 'crisis') : 1) * (1 + Math.min(2, s.t / 600)) / 5) * 5 : 0;
+const canPay = (s, who, id) => { const e = EVENTS[id], n = s[who]; return e.give ? n.store[e.give[0]] >= e.give[1] : n.gold >= eventCost(s, e, who); };
 function pickEvent(s, who, not) { const l = Object.keys(EVENTS).filter(k => k !== not && (!EVENTS[k].ok || EVENTS[k].ok(s, who))); return l[Math.floor(rng(s) * l.length)]; }
 function resolve(s, who, id, yes) {
   const e = EVENTS[id], n = s[who];
   if (yes && !canPay(s, who, id)) return false;
-  if (yes) { if (e.give) n.store[e.give[0]] -= e.give[1]; else n.gold -= eventCost(s, e); e.good?.(s, n, who); } else e.bad?.(s, n, who);
+  if (yes) { if (e.give) n.store[e.give[0]] -= e.give[1]; else n.gold -= eventCost(s, e, who); e.good?.(s, n, who); } else e.bad?.(s, n, who);
   if (who === 'me') { s.event = null; say(s, e.name + ': ' + (yes ? e.yes : e.no)); }
   return true;
 }
-const autoEvent = (s, who, id) => { const e = EVENTS[id]; resolve(s, who, id, canPay(s, who, id) && (e.give ? s[who].store[e.give[0]] > e.give[1] * 1.5 : s[who].gold > eventCost(s, e) * (B.TYPE[s[who].type]?.pays ? 1 : 2))); };
+const autoEvent = (s, who, id) => { const e = EVENTS[id]; resolve(s, who, id, canPay(s, who, id) && (e.give ? s[who].store[e.give[0]] > e.give[1] * 1.5 : s[who].gold > eventCost(s, e, who) * (B.TYPE[s[who].type]?.pays ? 1 : 2))); };
 
 // المنافسين: نفس قواعدك وأسعارك، وكل واحد بطبعه
 function aiTurn(s, who) {
   const n = s[who], type = B.TYPE[n.type];
   autoBuild(s, who);
   for (const g of B.GOODS) {
-    const keep = eraKeep(s, who, g) || (['dates','wool','clay'].includes(g) ? 12 : 0);
+    const keep = eraKeep(s, who, g) || (s.t > B.AI_LATE && n.ports.length && B.CAR.want.includes(g) ? B.SHIP.load : ['dates','wool','clay'].includes(g) ? 12 : 0);
     if (n.store[g] - keep >= 6 && (s.price[g] > type.floor || n.store[g] > 30)) sell(s, who, g, Math.floor(Math.min(10, n.store[g] - keep)));
   }
   advance(s, who); later(s, who);
 }
 // قرارات عصر القوافل: قافلة، وبعدها العاصمة إذا فاض الذهب
-function later(s, who) { if (s[who].era < 2) return; autoSend(s, who); if (s[who].gold > B.PALACE[s[who].palace] * 1.25) palace(s, who); }
+function later(s, who) { if (s[who].era < 2) return; autoSend(s, who); if (s[who].gold > palaceCost(s[who]) * 1.25) palace(s, who); }
 
 const holdNeed = s => s.t > 1200 ? B.SHARE_HOLD / 2 : B.SHARE_HOLD;   // بعد 20 دقيقة يكفي نص المدة
 const winShare = s => Math.max(field(s)[1], field(s)[0] - Math.max(0, s.t - B.EASE_AFTER) / 60 * B.EASE_PER_MIN);
@@ -382,10 +436,10 @@ function autoSell(s, who) {
 }
 
 function tick(s) {
-  if (s.winner || !s.me.capital) return;
+  if (!s.me.capital) return;
   s.t++;
   for (const w of all(s)) { produce(s, w); caravans(s, w); }
-  autoSell(s, 'me');
+  autoSell(s, 'me'); renewPacts(s);
   for (const g of B.GOODS) s.price[g] += Math.sign(1 - s.price[g]) * Math.min(B.RECOVER, Math.abs(1 - s.price[g]));
   s.rivals.forEach((r, i) => { if ((s.t + i) % Math.round(B.TYPE[s[r].type].every * B.LEVEL[s.level].slow) === 0) aiTurn(s, r); });
   if (s.t % 75 === 0) {
@@ -408,19 +462,21 @@ function tick(s) {
   for (const w of all(s)) s[w].trade *= B.TRADE_MEMORY;
   const total = all(s).reduce((a, w) => a + s[w].trade, 0), top = ranking(s)[0].who;
   for (const who of all(s)) {
+    if (s.titles.trade) break;
     const ok = canWin(s, who) && who === top && total > 100 && s[who].trade / total >= winShare(s);
     s.hold[who] = ok ? (s.hold[who] || 0) + 1 : Math.max(0, (s.hold[who] || 0) - B.HOLD_LOSS);
-    if (s.hold[who] >= holdNeed(s)) { s.winner = who; say(s, who==='me' ? 'سيطرت على التجارة. فزت!' : nameOf(s, who) + ' سيطر على التجارة'); break; }
+    if (s.hold[who] >= holdNeed(s)) { grant(s, 'trade', who); s.hold = {}; break; }
   }
+  award(s);
 }
 
 function ranking(s) { const total = all(s).reduce((a, w) => a + s[w].trade, 0); return all(s).map(who => ({ who, share: total > 1 ? s[who].trade / total : 1 / all(s).length })).sort((a, b) => b.share - a.share); }
 // ليش خسرت: أوضح ثلاث أسباب من أرقام الجولة نفسها
-function why(s) {
-  const w = s.winner, a = s.me, b = s[w], out = [], min = t => t >= 60 ? Math.round(t / 60) + ' دقيقة' : t + ' ثانية'; if (!w || w === 'me') return out;
+function why(s, w = s.titles.trade) {
+  const  a = s.me, b = s[w], out = [], min = t => t >= 60 ? Math.round(t / 60) + ' دقيقة' : t + ' ثانية'; if (!w || w === 'me') return out;
   if (a.era > 1 && !canWin(s, 'me')) out.push(`ما كبّرت عاصمتك مرتين ولا كسبت ${B.PACT.win} عهود، وبدون واحد منهم ما تقدر تفوز`);
-  if (a.era === 1) out.push(`ما دخلت عصر القوافل، و${nameOf(s, w)} دخله في الدقيقة ${Math.ceil(b.stat.eraAt / 60)}`);
-  else if (a.stat.eraAt - b.stat.eraAt > 25) out.push(`${nameOf(s, w)} سبقك للعصر بـ ${min(a.stat.eraAt - b.stat.eraAt)}`);
+  if (a.era === 1) out.push(`ما دخلت عصر القوافل، و${nameOf(s, w)} ${did(s, w, 'دخل')}ه في الدقيقة ${Math.ceil(b.stat.eraAt / 60)}`);
+  else if (a.stat.eraAt - b.stat.eraAt > 25) out.push(`${nameOf(s, w)} ${did(s, w, 'سبق')}ك للعصر بـ ${min(a.stat.eraAt - b.stat.eraAt)}`);
   if (b.gift) out.push('أخذ الهدية: 20٪ زيادة على كل بيعة');
   if (a.stat.hunger > 30) out.push(`الجوع نزّل إنتاجك للنص ${min(a.stat.hunger)}. ابنِ نخل أكثر`);
   if (a.stat.idle > 90) out.push(`مباني عندك وقفت بدون عمال ${min(a.stat.idle)}. ابنِ بيوت أبكر`);
@@ -450,8 +506,9 @@ function unpack(text) { const s = JSON.parse(text.replaceAll('"ai"', '"r1"')), m
   for (const w of all(s)) { const n = s[w]; if (w !== 'me') n.type ??= 'trader'; n.stat ??= { hunger:0, idle:0, offers:0, eraAt:0, sold:{} }; if (n.room === undefined) { n.room = B.START_POP + 4 * m.filter(c => c.owner === w && c.b === 'house').length; n.happy = 55; n.fx = {}; n.lost = []; } }   // لعبة محفوظة من المرحلة 1
   for (const g of B.GOODS) { s.price[g] ??= 1; for (const w of all(s)) s[w].store[g] ??= 0; }   // قبل المرحلة 4
   for (const w of all(s)) { const n = s[w]; n.palace ??= 0; n.trust ??= {}; n.cars ??= []; n.khans ??= 0; n.ports ??= []; }
+  s.pactEnd ??= {}; if (!s.titles) { s.titles = {}; if (s.winner) { s.titles.trade = s.winner; s.winner = null; } if (s.firstEra) s.titles.era = s.firstEra; }   // قبل الألقاب كان أول سيد تجارة ينهي اللعبة
   return s; }
 
-const api = { B, create, settle, build, canBuild, remove, sell, takeOffer, advance, eraMissing, eraNeed, ranking, why, holdNeed, autoSell, eraKeep, eraGoods, pactsOf, canWin, bonus, wants, trip, seaPath, shore, rough, windLeft, send, sendWhy, autoSend, palace, later, all, nameOf, count, jobsOf, distances, tick, autoBuild, winShare, roadTo, pack, unpack, EVENTS, eventCost, canPay, resolve, autoEvent };
+const api = { fx, costOf, did, B, create, settle, build, canBuild, remove, sell, takeOffer, advance, eraMissing, eraNeed, ranking, why, holdNeed, autoSell, eraKeep, eraGoods, pactsOf, canWin, palaceCost, score, titleNeed, titlesOf, podium, bonus, wants, trip, seaPath, shore, rough, windLeft, send, sendWhy, autoSend, palace, later, all, nameOf, count, jobsOf, distances, tick, autoBuild, winShare, roadTo, pack, unpack, EVENTS, eventCost, canPay, resolve, autoEvent };
 if (typeof module !== 'undefined') module.exports = api; else root.Game = api;
 })(this);

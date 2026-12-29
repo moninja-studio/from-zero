@@ -60,7 +60,7 @@ const SND = (() => {
   // ---- الأحداث: نقارن الحالة بآخر مرة ----
   let was = null, grown = false; const ran = new Map();   // ورش اشتغلت
   function look(s, paused, speed) { const n = s.me; return { s, t:s.t, cap:!!n.capital, pop:n.pop, trade:n.trade, cars:n.cars.length, back:n.stat.cars || 0, robbed:n.cars.filter(c => c.robbed).length, offers:n.stat.offers, offer:!!s.offer, event:s.event?.id, palace:n.palace, first:s.firstEra, winner:s.winner, hunger:n.hunger, paused, speed,
-    ready: !!n.capital && n.era === 1 && !Game.eraMissing(s, 'me').length, danger: !!n.capital && !s.winner && Object.keys(s.hold).some(w => w !== 'me' && s.hold[w] > 15) }; }
+    ready: !!n.capital && n.era === 1 && !Game.eraMissing(s, 'me').length, danger: !!n.capital && Object.keys(s.hold).some(w => w !== 'me' && s.hold[w] > 15) }; }
   function shops(s, quietly) { // ورشة وصلت واشتغلت لأول مرة، أو رجعت بعد قطع
     const d = Game.distances(s, 'me'), st = s.me.state || {}; let hit = false;
     for (const i of ran.keys()) if (!d.has(i) || !s.map[i].b) ran.delete(i);
@@ -71,9 +71,9 @@ const SND = (() => {
     if (!a || a.s !== s) { ran.clear(); grown = b.cap && (b.pop >= 14 || s.me.era > 1); if (b.cap) shops(s, true); }      // لعبة جديدة أو محفوظة: ناخذ صورة بدون أصوات
     else if (b.cap && !a.cap) { play('found'); sting = 2.1; }
     else if (b.cap) {
-      if (b.winner && !a.winner) play(b.winner === 'me' ? 'win' : 'lose');
+      if (b.winner && b.winner !== a.winner) play(b.winner === 'me' ? 'win' : 'lose');
       if (a.event && a.event !== b.event) { const e = Game.EVENTS[a.event], bad = BAD.includes(a.event); play(s.news.find(q => q.startsWith(e.name + ':')) === e.name + ': ' + e.yes ? 'solved' : bad ? 'harm' : 'pass'); }
-      if (b.event && a.event !== b.event && !b.winner) play(BAD.includes(b.event) ? 'crisis' : 'chance');
+      if (b.event && a.event !== b.event) play(BAD.includes(b.event) ? 'crisis' : 'chance');
       if (b.back > a.back) play('back'); else if (b.robbed > a.robbed) play('robbed'); else if (b.cars > a.cars) play('go');
       if (b.offers > a.offers) play('deal'); else if (b.offer && !a.offer) play('offer');
       if (b.palace > a.palace) play('palace');
@@ -87,7 +87,7 @@ const SND = (() => {
       if (b.paused !== a.paused) play(b.paused ? 'pause' : 'resume'); if (b.speed !== a.speed) play('speed', 1 + Math.log2(b.speed)*.19);
     }
     if (stage === 0 && scene === 1 && b.pop > 10) stage = 1;                       // السكان يطلعون وينزلون حول 14: ما نقلّب الموسيقى
-    const k = !b.cap ? 'pick' : moving ? 'cine' : b.winner ? (stage > 1 ? 'end2' : 'end0') : stage; if (k !== scene || quiet !== paused) { quiet = paused; setScene(k, sting); }
+    const k = !b.cap ? 'pick' : moving ? 'cine' : stage; if (k !== scene || quiet !== paused) { quiet = paused; setScene(k, sting); }
   });
 
   // ---- الصحيان والنوم والزر ----
