@@ -113,8 +113,11 @@ const B = {
       field:  { good:1.06, star:1.22, bad:0.9,  up:'أرضه تنتج أكثر',  down:'أرضه تنتج أقل' },
       mood:   { good:5,    star:12,   bad:-8,   up:'ناسه أرضى',       down:'ناسه أقل رضا' },
     },
-    NAMES: { m:['فهد','نايف','تركي','ماجد','بندر','خالد','عبدالله','فيصل'], f:['نورة','هيا','موضي','لولوة','سارة','وضحى','منيرة','العنود'] },
+    NAMES: { m:['فهد','نايف','تركي','ماجد','بندر','خالد','عبدالله','فيصل','سلطان','مشعل','راكان','طلال'], f:['نورة','هيا','موضي','لولوة','سارة','وضحى','منيرة','العنود','حصة','الجوهرة','ريم','دلال'] },
     DEBT: { fee:1.25, max:900, cut:0.1, small:25 },      // الدين: تسدد زيادة الربع، ومن كل بيعة عُشرها. ما تستلف فوق max، وأقل من small ما يورث
+    // الزواج: cost المهر حسب العصر، last مدة العهد (العادي 600)، power قوته على العهد العادي، trips رحلات صلح المدينة اللي تزعل، swap كم ثانية بين تبديل الدور، star وbad احتمال المهارة المخفية
+    WED: { match:3, cost:{ 2:1200, 3:3500 }, last:1200, power:1.5, trips:3, swap:120, star:0.15, bad:0.25 },
+    ROLE: { sell:'السوق', build:'البناء', pace:'القوافل', risk:'الطريق', crisis:'الأزمات', craft:'الورش', field:'المزارع', mood:'الناس' },
     UPSET: { trips:2, pay:0.75, worth:120 },             // المدينة الزعلانة والعهد المهمل: كم رحلة سالمة تصلحها، وكم تدفع الزعلانة، ووزن الرحلة لما نختار المشكلة الأكبر
   },
   WELL_NEAR: 3, WELL_BONUS: 0.25, SOUQ_DROP: 0.7,
@@ -144,10 +147,11 @@ const blocked = c => c.land === 'mountain' || c.land === 'sea';
 const makeMap = () => GRID.land.flatMap(r => [...r].map(ch => ({ land: LAND[ch], b:null, owner:null })));
 
 const nation = () => ({ gold:B.START_GOLD, pop:B.START_POP, store:Object.fromEntries(B.GOODS.map(g => [g, g==='dates'?10:0])),
-  region:null, capital:null, room:B.START_POP, happy:55, fx:{}, lost:[], era:1, palace:0, cars:[], khans:0, ports:[], trust:{}, sci:[], lore:0, debt:0, upset:{}, cold:{}, sent:{}, heir:null, gift:false, trade:0, hunger:false,
+  region:null, capital:null, room:B.START_POP, happy:55, fx:{}, lost:[], era:1, palace:0, cars:[], khans:0, ports:[], trust:{}, sci:[], lore:0, debt:0, upset:{}, cold:{}, sent:{}, heir:null, mate:null, match:null, wed:{}, feud:{}, tree:[], deeds:[], gift:false, trade:0, hunger:false,
   stat:{ hunger:0, idle:0, offers:0, eraAt:0, sold:{} } });
 const all = s => ['me', ...s.rivals];
-const nameOf = (s, who) => who === 'me' ? 'أنت' : B.TYPE[s[who].type].name;
+const nameOf = (s, who) => who === 'me' ? 'أنت' : (s[who].heir || B.TYPE[s[who].type]).name;
+const isShe = n => !!(n.heir || B.TYPE[n.type])?.she;
 
 // فهرس: وش يملك كل واحد، بدل ما ندوّر الخريطة كلها كل ثانية
 const INDEX = new WeakMap();
@@ -167,10 +171,10 @@ const say = (s, text) => { s.news.unshift(text); s.news.length = Math.min(s.news
 
 // تبدا من منطقة، والمنافسين ياخذون الباقي بطبائع مختلفة
 // ميزة الشخصية وسلبيتها. اللي بدون شخصية (لعبة محفوظة قديمة) ما يتغير عليه شي
-const fx = (n, k, none = 1) => { let v = (n.heir ? n.heir.fx : B.TYPE[n.type]?.fx)?.[k] ?? none; for (const id of n.sci || []) { const q = B.SCI[id][k]; if (q !== undefined) v = none ? v * q : v + q; } return v; };   // ومعها العلوم اللي اكتشفها
+const fx = (n, k, none = 1) => { let v = (n.heir ? n.heir.fx : B.TYPE[n.type]?.fx)?.[k] ?? none; const m = n.mate && mateFx(n.mate)[k]; if (m !== undefined && m !== null) v = none ? v * m : v + m; for (const id of n.sci || []) { const q = B.SCI[id][k]; if (q !== undefined) v = none ? v * q : v + q; } return v; };   // ومعها العلوم اللي اكتشفها
 const costOf = (n, t) => Math.round(B.BUILD[t].cost * fx(n, 'build'));
 // فعل الشخصية: خطف أو خطفت
-const did = (s, who, verb) => verb + (B.TYPE[s[who].type]?.she ? 'ت' : '');
+const did = (s, who, verb) => verb + (isShe(s[who]) ? 'ت' : '');
 function settle(s, who, region, type) {
   const p = GRID.start[region];
   if (!p || s[who].capital || at(s, ...p).b) return false;
@@ -253,20 +257,46 @@ function payBack(s, who, gain) { const n = s[who], q = Math.min(n.debt || 0, gai
 function payDebt(s) { const n = s.me; if (!n.debt || n.gold < n.debt) return false; n.gold -= n.debt; n.debt = 0; say(s, 'سددت الدين كله'); return true; }
 const canBorrow = (s, id) => { const c = eventCost(s, EVENTS[id]); return c > 0 && !canPay(s, 'me', id) && s.me.debt + c * B.HEIR.DEBT.fee <= B.HEIR.DEBT.max; };
 // رحلة سالمة: تصالح المدينة الزعلانة أو العهد المهمل. ترجع true إذا انحسبت للصلح مو للعهد
-function mend(s, n, r) { for (const [k, t] of [['upset', 'رضت عليك'], ['cold', 'رجعت تثق فيك']]) if (n[k][r]) { if (!--n[k][r]) { delete n[k][r]; say(s, `${B.REGION[r].name} ${t}`); } return k === 'cold'; } return false; }
+function mend(s, n, r) { for (const [k, t] of [['upset', 'رضت عليك'], ['cold', 'رجعت تثق فيك']]) if (n[k][r]) { if (!--n[k][r]) { delete n[k][r]; if (k === 'upset') delete n.feud[r]; say(s, `${B.REGION[r].name} ${t}`); } return k === 'cold'; } return false; }
 // أكبر مشكلة على الحاكم الحين: دين، أو عهد مهمل، أو مدينة زعلانة
 function trouble(n) { const U = B.HEIR.UPSET, L = []; if (n.debt >= B.HEIR.DEBT.small) L.push({ k:'debt', size:n.debt }); for (const k of ['cold', 'upset']) for (const r in n[k]) L.push({ k, r, size:n[k][r] * U.worth }); return L.sort((a, b) => b.size - a.size)[0] || null; }
 const traitVal = t => t.lv === 'base' ? null : B.HEIR.TRAIT[t.k][t.lv];
 // التسليم: سلسلة عشوائية لحالها من نفس المولّد، عشان ما تغيّر الأزمات والمواسم
-function handover(s) {
-  const n = s.me, H = B.HEIR, keys = Object.keys(H.TRAIT), r = { seed:(s.seed ^ Math.imul(n.era, 2654435761)) >>> 0 || 1 }, pick = l => l[Math.floor(rng(r) * l.length)]; rng(r); rng(r);
+// الشريك: يمسك مهارة وحدة (role)، وعيبه إذا فيه عيب يشتغل دايم
+const mateFx = m => { const f = {}; for (const t of m.skills) if (t.k === m.role || t.lv === 'bad') f[t.k] = traitVal(t); return f; };
+const usedNames = s => all(s).flatMap(w => [s[w].heir?.name, s[w].mate?.name, B.TYPE[s[w].type]?.name, ...(s[w].match || []).map(q => q.name), ...(s[w].tree || []).map(q => q.name)]);
+// المرشحين للزواج، من بذرة اللعبة بدون ما نغيّرها. وكل واحد معه المدينة اللي بتزعل
+function suitors(s) {
+  const n = s.me, H = B.HEIR, r = { seed:(s.seed ^ Math.imul(n.era + 40, 2654435761)) >>> 0 || 1 }, pick = l => l[Math.floor(rng(r) * l.length)], she = !isShe(n), used = usedNames(s), out = []; rng(r); rng(r);
+  const lands = Object.keys(B.REGION).filter(x => x !== n.region), homes = s.rivals.map(w => s[w].region);
+  while (out.length < H.WED.match) { const to = pick(lands.filter(x => !out.some(q => q.r === x))), name = pick(H.NAMES[she ? 'f' : 'm'].filter(x => !used.includes(x))), skills = []; used.push(name);
+    for (let i = 0; i < 3; i++) { const luck = rng(r); skills.push({ k:pick(Object.keys(H.TRAIT).filter(k => !skills.some(t => t.k === k))), lv:i < 2 ? 'good' : luck < H.WED.star ? 'star' : luck < H.WED.star + H.WED.bad ? 'bad' : 'good' }); }
+    const foes = homes.filter(x => x !== to); out.push({ r:to, name, she, skills, angry:pick(foes.length ? foes : lands.filter(x => x !== to)) }); }
+  return out;
+}
+const wedCost = s => B.HEIR.WED.cost[s.me.era];
+function wedWhy(s, i) { const n = s.me, q = n.match?.[i]; if (!q || n.mate) return 'ما فيه زواج الحين'; const w = s.pacts[q.r]; if (w && w !== 'me') return `عهدها مع ${nameOf(s, w)}`; if (n.upset[q.r] || n.cold[q.r]) return 'زعلانة منك'; if (!w && !n.trust[q.r]) return 'وصّل لها قافلة سالمة'; return n.gold < wedCost(s) ? 'الذهب ما يكفي' : null; }
+function wed(s, i) {
+  if (wedWhy(s, i)) return false; const n = s.me, W = B.HEIR.WED, q = n.match[i], foe = s.rivals.find(w => s[w].region === q.angry); n.gold -= wedCost(s); n.match = null; n.mate = { ...q, role:q.skills[0].k, swap:0 };
+  s.pacts[q.r] = 'me'; s.pactEnd[q.r] = s.t + W.last; n.wed[q.r] = s.t; n.upset[q.angry] = W.trips; if (foe) n.feud[q.angry] = foe; say(s, `تزوجت ${q.name} من ${B.REGION[q.r].name}، و${B.REGION[q.angry].name} زعلت`); return true;
+}
+function setRole(s, k) { const m = s.me.mate; if (!m || m.role === k || s.t < m.swap || !m.skills.some(t => t.k === k && t.lv !== 'bad')) return false; m.role = k; m.swap = s.t + B.HEIR.WED.swap; return true; }
+// أهم إنجاز للحاكم: آخر لقب كسبه، وإلا كم وصل السكان
+const deed = n => n.deeds.length ? { id:n.deeds[n.deeds.length - 1], more:n.deeds.length - 1 } : { pop:n.pop };
+function handover(s, who = 'me') {
+  const n = s[who], mine = who === 'me', mate = n.mate, H = B.HEIR, keys = Object.keys(H.TRAIT), r = { seed:(s.seed ^ Math.imul(n.era + 10 * (s.rivals?.indexOf(who) + 1 || 0), 2654435761)) >>> 0 || 1 }, pick = l => l[Math.floor(rng(r) * l.length)]; rng(r); rng(r);
   const base = H.from[n.type], old = n.heir ? n.heir.traits.filter(t => t.lv !== 'bad') : base ? [{ k:base, lv:'base' }] : [], from = old.length ? { ...pick(old) } : { k:pick(keys), lv:'good' }; if (from.lv === 'star') from.lv = 'good';   // الموهبة تنورث كصفة عادية
   const traits = [{ ...from, from:true }], rest = () => keys.filter(k => !traits.some(t => t.k === k)), luck = rng(r);
-  traits.push({ k:pick(rest()), lv:luck < H.talent ? 'star' : 'good' }); if (luck >= H.talent && luck < H.talent + H.flaw) traits.push({ k:pick(rest()), lv:'bad' });
+  const his = mate ? mate.skills.filter(t => t.lv !== 'bad' && t.k !== from.k).map(t => t.k) : [];   // من الشريك مهارة، وبدون زواج صفة عشوائية
+  traits.push({ k:pick(his.length ? his : rest()), lv:luck < H.talent ? 'star' : 'good', ...(his.length && { mate:true }) }); if (luck >= H.talent && luck < H.talent + H.flaw) traits.push({ k:pick(rest()), lv:'bad' });
   const fxs = {}; for (const t of traits) if (t.lv === 'base') { const T = B.TYPE[n.type].fx; fxs[t.k] = T[t.k]; if (t.k === 'mood' && T.grow) fxs.grow = T.grow; } else fxs[t.k] = traitVal(t);
-  const she = rng(r) < .5, prev = n.heir ? { name:n.heir.name, she:n.heir.she } : { type:n.type, name:B.TYPE[n.type]?.name, she:!!B.TYPE[n.type]?.she }, name = pick(H.NAMES[she ? 'f' : 'm'].filter(x => x !== prev.name));
-  const p = trouble(n); if (p?.k !== 'debt') n.debt = 0; n.upset = p?.k === 'upset' ? { [p.r]:n.upset[p.r] } : {}; n.cold = p?.k === 'cold' ? { [p.r]:n.cold[p.r] } : {};   // يورث مشكلة وحدة بس
-  n.heir = { name, she, gen:(n.heir?.gen || 1) + 1, traits, fx:fxs, prev, woe:p && { k:p.k, r:p.r, size:Math.round(p.size) }, at:s.t };
+  const used = s.rivals ? usedNames(s) : [], she = rng(r) < .5, prev = n.heir ? { name:n.heir.name, she:n.heir.she } : { type:n.type, name:B.TYPE[n.type]?.name, she:!!B.TYPE[n.type]?.she }, name = pick(H.NAMES[she ? 'f' : 'm'].filter(x => x !== prev.name && !used.includes(x)));
+  if (mate) prev.mate = { name:mate.name, she:mate.she };
+  const p = trouble(n); if (mine && n.tree) { n.tree.push({ ...prev, era:n.era - 1, deed:deed(n), woe:p && { k:p.k, r:p.r } }); n.deeds = []; }
+  const foes = Object.fromEntries(Object.keys(n.feud || {}).filter(q => n.upset[q]).map(q => [q, n.upset[q]]));   // العداوة تنورث حتى لو ما هي أكبر مشكلة
+  if (p?.k !== 'debt') n.debt = 0; n.upset = { ...foes, ...(p?.k === 'upset' && { [p.r]:n.upset[p.r] }) }; n.cold = p?.k === 'cold' ? { [p.r]:n.cold[p.r] } : {};   // يورث مشكلة وحدة بس
+  n.heir = { name, she, gen:(n.heir?.gen || 1) + 1, traits, fx:fxs, prev, woe:p && { k:p.k, r:p.r, size:Math.round(p.size) }, at:s.t }; n.mate = null; if (mine) n.match = s.rivals ? suitors(s) : null;
+  else { say(s, `${name} ${did(s, who, 'استلم')} الحكم بعد ${prev.name}`); if (s.me.feud[n.region] === who && s.me.upset[n.region]) { s.me.upset[n.region] = H.WED.trips; say(s, `${name} ${did(s, who, 'ورث')} العداوة معك`); } }
 }
 function sell(s, who, good, qty = B.SELL_LOT) {
   const n = s[who], q = Math.min(qty, Math.floor(n.store[good])); if (q <= 0) return 0;
@@ -295,14 +325,14 @@ function eraMissing(s, who) {
 function advance(s, who) {
   const n = s[who]; if (n.era >= B.ERAS || eraMissing(s, who).length) return false; const E = eraOf(n);
   n.gold -= eraNeed(s, who).gold; for (const k of eraGoods(s, who).sort((a, b) => n.store[b] - n.store[a]).slice(0, B.ERA_PICK)) n.store[k] -= E[k];
-  if (n.era === 2) { n.era = 3; n.stat.era3At = s.t; if (who === 'me') handover(s);
+  if (n.era === 2) { n.era = 3; n.stat.era3At = s.t; if (who === 'me') { if (!s.firstEra3) n.deeds.push('era3'); handover(s); }
     if (!s.firstEra3) { s.firstEra3 = who; n.freeSci = true; say(s, who === 'me' ? 'أنت أول من دخل عصر العلوم! هديتك: أول علم ببلاش' : `${nameOf(s, who)} ${did(s, who, 'سبق')} لعصر العلوم وأخذ الهدية`); }
     else say(s, who === 'me' ? 'دخلت عصر العلوم' : `${nameOf(s, who)} ${did(s, who, 'دخل')} عصر العلوم`);
-    return true; }
-  n.era = 2; n.stat.eraAt = s.t; if (who === 'me') handover(s);
+    if (who !== 'me') handover(s, who); return true; }
+  n.era = 2; n.stat.eraAt = s.t; if (who === 'me') { if (!s.firstEra) n.deeds.push('era'); handover(s); }
   if (!s.firstEra) { s.firstEra = who; n.gift = true; say(s, who==='me' ? 'أنت أول من دخل عصر القوافل! هديتك: طريق القوافل (+20٪)' : nameOf(s, who) + ' ' + did(s, who, 'سبق') + ' لعصر القوافل وأخذ الهدية'); }
   else say(s, who==='me' ? 'دخلت عصر القوافل' : `${nameOf(s, who)} ${did(s, who, 'دخل')} عصر القوافل`);
-  return true;
+  if (who !== 'me') handover(s, who); return true;
 }
 
 // العلوم: كم يكلف العلم الجاي، وليش ما تقدر، والاكتشاف
@@ -313,7 +343,9 @@ function autoStudy(s, who) { const L = Object.keys(B.SCI), k = Math.max(0, Objec
 
 // عهود المدن
 const pactsOf = (s, who) => Object.keys(s.pacts).filter(r => s.pacts[r] === who);
-const pactSum = (s, who, k, start, f) => pactsOf(s, who).reduce((a, r) => B.REGION[r].pact[k] ? f(a, B.REGION[r].pact[k]) : a, start);
+const pactSum = (s, who, k, start, f) => pactsOf(s, who).reduce((a, r) => { const v = B.REGION[r].pact[k]; return v ? f(a, who === 'me' && s.me.wed[r] !== undefined ? strong(v) : v) : a; }, start);
+// عهد الزواج أقوى: الزيادة نفسها مضروبة في power
+const strong = v => { const p = B.HEIR.WED.power; return typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, strong(x)])) : v > 2 ? Math.round(v * p) : 1 + (v - 1) * p; };
 const canWin = (s, who) => s[who].era > 1 && (s[who].palace >= B.PALACE_WIN || pactsOf(s, who).length >= B.PACT.win);
 function trust(s, who, r, k = 1) { // وصلت قافلة سالمة
   if (s.pacts[r]) return; const n = s[who]; n.trust[r] = Math.min(B.PACT.trips, (n.trust[r] || 0) + k); if (n.trust[r] < B.PACT.trips) return;
@@ -326,7 +358,7 @@ const SCORE = { era:(s, n, who) => s.firstEra === who ? 1 : 0, era3:(s, n, who) 
 // بعد ساعة ونص تخف شروط الألقاب الباقية شوي شوي، عشان ما يعلق لقب للأبد
 const titleNeed = (s, id, who) => { const E = B.TITLE_EASE, T = B.TITLES[id], q = T.need; return q <= 3 ? q : Math.ceil(q * Math.max(E.min, 1 - Math.max(0, s.t - E.after) / E.every * E.by) * (1 + (who && !T.fix ? titlesOf(s, who).length * B.TITLE_LEAD : 0))); };
 const score = (s, who, id) => s.titles[id] === who ? titleNeed(s, id) : SCORE[id](s, s[who], who), titlesOf = (s, who) => Object.keys(s.titles).filter(k => s.titles[k] === who);
-function grant(s, id, who) { s.titles[id] = who; s.lastTitle = { id, who, t:s.t }; s[who].gold += B.TITLE_GOLD; say(s, who === 'me' ? `كسبت لقب «${B.TITLES[id].name}»! +${B.TITLE_GOLD} ذهب` : `${nameOf(s, who)} ${did(s, who, 'كسب')} لقب «${B.TITLES[id].name}»`); }
+function grant(s, id, who) { s.titles[id] = who; s.lastTitle = { id, who, t:s.t }; s[who].gold += B.TITLE_GOLD; if (who === 'me' && !id.startsWith('era')) s.me.deeds.push(id); say(s, who === 'me' ? `كسبت لقب «${B.TITLES[id].name}»! +${B.TITLE_GOLD} ذهب` : `${nameOf(s, who)} ${did(s, who, 'كسب')} لقب «${B.TITLES[id].name}»`); }
 // الترتيب بعدد الألقاب، والتعادل ينحسم بالعاصمة الأكبر ثم بالتجارة
 const podium = s => all(s).map(who => ({ who, n:titlesOf(s, who).length })).sort((a, b) => b.n - a.n || s[b.who].palace - s[a.who].palace || s[b.who].trade - s[a.who].trade);
 function award(s) { for (const w of all(s)) if (s[w].era > 1 && s[w].happy >= B.JOY) s[w].stat.joy = (s[w].stat.joy || 0) + 1;
@@ -334,7 +366,7 @@ function award(s) { for (const w of all(s)) if (s[w].era > 1 && s[w].happy >= B.
   if (!s.winner && Object.keys(B.TITLES).every(id => s.titles[id])) { s.winner = podium(s)[0].who; say(s, s.winner === 'me' ? 'خلصت الألقاب وأنت صاحب أكثرها. فزت!' : `خلصت الألقاب، و${nameOf(s, s.winner)} صاحب أكثرها`); } }
 
 // العهد له مدة، وبعدها المدينة تختار من جديد والكل يبدا من الصفر معها
-function renewPacts(s) { for (const r of Object.keys(s.pacts)) { s.pactEnd[r] ??= s.t + B.PACT.last; if (s.t < s.pactEnd[r]) continue; const who = s.pacts[r]; if (who === 'me' && (s.me.sent[r] ?? -1) < s.pactEnd[r] - B.PACT.last) { s.me.cold[r] = B.HEIR.UPSET.trips; say(s, `${B.REGION[r].name} زعلت: ما أرسلت لها شي طول العهد`); } delete s.pacts[r]; delete s.pactEnd[r]; for (const w of all(s)) s[w].trust[r] = 0; say(s, `انتهى ${who === 'me' ? 'عهدك' : 'عهد ' + nameOf(s, who)} مع ${B.REGION[r].name}. أول من يوصّل لها ياخذه`); } }
+function renewPacts(s) { for (const r of Object.keys(s.pacts)) { s.pactEnd[r] ??= s.t + B.PACT.last; if (s.t < s.pactEnd[r]) continue; const who = s.pacts[r]; if (who === 'me' && (s.me.sent[r] ?? -1) < (s.me.wed[r] ?? s.pactEnd[r] - B.PACT.last)) { s.me.cold[r] = B.HEIR.UPSET.trips; say(s, `${B.REGION[r].name} زعلت: ما أرسلت لها شي طول العهد`); } delete s.pacts[r]; delete s.pactEnd[r]; delete s.me.wed[r]; for (const w of all(s)) s[w].trust[r] = 0; say(s, `انتهى ${who === 'me' ? 'عهدك' : 'عهد ' + nameOf(s, who)} مع ${B.REGION[r].name}. أول من يوصّل لها ياخذه`); } }
 
 // القوافل: كل مدينة تطلب بضاعة، والطلب يتغير كل دقيقة ونص
 const wants = (s, region) => B.CAR.want[(Object.keys(B.REGION).indexOf(region) + Math.floor(s.t / B.CAR.every)) % B.CAR.want.length];
@@ -383,7 +415,7 @@ function autoSend(s, who) {
 }
 function palace(s, who) {
   const n = s[who], cost = palaceCost(n); if (n.era < 2 || n.gold < cost) return false;
-  n.gold -= cost; n.palace++; n.room += B.PALACE_ROOM; say(s, who === 'me' ? 'كبرت عاصمتك!' : nameOf(s, who) + (B.TYPE[s[who].type].she ? ' كبّرت عاصمتها' : ' كبّر عاصمته')); return true;
+  n.gold -= cost; n.palace++; n.room += B.PALACE_ROOM; say(s, who === 'me' ? 'كبرت عاصمتك!' : nameOf(s, who) + (isShe(s[who]) ? ' كبّرت عاصمتها' : ' كبّر عاصمته')); return true;
 }
 
 function produce(s, who) {
@@ -589,11 +621,13 @@ function unpack(text) { const s = JSON.parse(text.replaceAll('"ai"', '"r1"')), m
   s.pacts ??= {}; s.rivals ??= ['r1']; s.level ??= 'normal'; for (const [i, b, o] of s.map) { m[i].b = b; m[i].owner = o; } s.map = m;
   for (const w of all(s)) { const n = s[w]; if (w !== 'me') n.type ??= 'trader'; n.stat ??= { hunger:0, idle:0, offers:0, eraAt:0, sold:{} }; if (n.room === undefined) { n.room = B.START_POP + 4 * m.filter(c => c.owner === w && c.b === 'house').length; n.happy = 55; n.fx = {}; n.lost = []; } }   // لعبة محفوظة من المرحلة 1
   for (const g of B.GOODS) { s.price[g] ??= 1; for (const w of all(s)) s[w].store[g] ??= 0; }   // قبل المرحلة 4
-  for (const w of all(s)) { const n = s[w]; n.palace ??= 0; n.trust ??= {}; n.cars ??= []; n.khans ??= 0; n.ports ??= []; n.sci ??= []; n.lore ??= 0; n.debt ??= 0; n.upset ??= {}; n.cold ??= {}; n.sent ??= {}; n.heir ??= null; } s.firstEra3 ??= null;
+  for (const w of all(s)) { const n = s[w]; n.palace ??= 0; n.trust ??= {}; n.cars ??= []; n.khans ??= 0; n.ports ??= []; n.sci ??= []; n.lore ??= 0; n.debt ??= 0; n.upset ??= {}; n.cold ??= {}; n.sent ??= {}; n.heir ??= null; n.wed ??= {}; n.feud ??= {}; n.deeds ??= []; n.mate ??= null; } s.firstEra3 ??= null;
   s.pactEnd ??= {}; for (const r in s.pacts) if (s.pacts[r] === 'me') s.me.sent[r] ??= s.t;   // عهد من قبل التحديث: ما نعرف رحلاته، فما نحسبه مهمل
+  const me = s.me, h = me.heir; if (!me.tree) { me.tree = []; if (h?.gen > 2) me.tree.push({ type:me.type, name:B.TYPE[me.type]?.name, she:!!B.TYPE[me.type]?.she, era:1 }); if (h) me.tree.push({ ...h.prev, era:h.gen - 1, woe:h.woe }); }   // قبل شجرة العائلة
+  if (me.era > 1 && !me.match && !me.mate) me.match = suitors(s);
   if (!s.titles) { s.titles = {}; if (s.winner) { s.titles.trade = s.winner; s.winner = null; } if (s.firstEra) s.titles.era = s.firstEra; }   // قبل الألقاب كان أول سيد تجارة ينهي اللعبة
   return s; }
 
-const api = { eraOf, sciCost, sciWhy, study, autoStudy, saving, fx, costOf, did, B, create, settle, build, canBuild, remove, sell, takeOffer, advance, eraMissing, eraNeed, ranking, why, holdNeed, autoSell, eraKeep, eraGoods, pactsOf, canWin, palaceCost, score, titleNeed, titlesOf, podium, bonus, wants, trip, seaPath, shore, rough, windLeft, send, sendWhy, autoSend, palace, later, all, nameOf, count, jobsOf, distances, tick, autoBuild, winShare, roadTo, wayTo, pack, unpack, EVENTS, eventCost, canPay, resolve, autoEvent, handover, payDebt, canBorrow, trouble };
+const api = { eraOf, sciCost, sciWhy, study, autoStudy, saving, fx, costOf, did, B, create, settle, build, canBuild, remove, sell, takeOffer, advance, eraMissing, eraNeed, ranking, why, holdNeed, autoSell, eraKeep, eraGoods, pactsOf, canWin, palaceCost, score, titleNeed, titlesOf, podium, bonus, wants, trip, seaPath, shore, rough, windLeft, send, sendWhy, autoSend, palace, later, all, nameOf, count, jobsOf, distances, tick, autoBuild, winShare, roadTo, wayTo, pack, unpack, EVENTS, eventCost, canPay, resolve, autoEvent, handover, payDebt, canBorrow, trouble, isShe, wed, wedWhy, wedCost, setRole, deed, pactSum };
 if (typeof module !== 'undefined') module.exports = api; else root.Game = api;
 })(this);
