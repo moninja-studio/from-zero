@@ -91,7 +91,7 @@ const SND = (() => {
   });
 
   // ---- الصحيان والنوم والزر ----
-  const wake = safe(() => { if (!on || !Ctx || document.hidden) return; if (!x) { create(); wokeAt = now(); if (scene !== null) setScene(scene); } if (x.state !== 'running') { wokeAt = now(); x.resume()?.catch?.(() => {}); } });
+  const wake = safe(() => { if (!on || !Ctx || document.hidden || document.body.classList.contains('intro')) return;   /* الانترو له صوته */ if (!x) { create(); wokeAt = now(); if (scene !== null) setScene(scene); } if (x.state !== 'running') { wokeAt = now(); x.resume()?.catch?.(() => {}); } });
   const sleep = safe(() => { if (x) x.suspend()?.catch?.(() => {}); });
   for (const e of ['pointerup','touchend','click','keydown']) addEventListener(e, wake, { capture:true, passive:true });      // تبقى دايم: آيفون يوقف الصوت بعد مكالمة وما يرجع إلا بلمسة
   document.addEventListener('visibilitychange', () => document.hidden ? sleep() : x && wake()); addEventListener('pagehide', sleep);
