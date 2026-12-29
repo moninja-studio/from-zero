@@ -69,14 +69,19 @@ void main(){
   wc=mix(wc,vec3(.95,.97,.92),clamp(fm*.62*sea,0.,1.));wc=mix(wc,vec3(.94,.96,.90),smoothstep(-1.3,-.1,co)*.55*(.4+.6*n2)*mix(.4,1.,sea));
   wc*=1.-shd*.5;col=mix(wc,g,dryk);}
  // ---- العصور: الممالك مغبّر ودافي، والقوافل صافي. الموجة تكشف العصر الجديد
- float dust=era==1.?1.:0.;if(cine>.5)dust=smoothstep(wave-30.,wave+30.,distance(m,cap));
+ float far=smoothstep(wave-30.,wave+30.,distance(m,cap)),dust=era==1.?1.:0.,lush=era>2.5?1.:0.;if(cine>.5){if(era>2.5)lush=1.-far;else dust=far;}
+ if(lush>0.){                                                 // العلوم: خضرة حول العاصمة، ورمل أفتح، وألوان أغنى
+  float v=smoothstep(.34,.60,fb(m*.030+7.)+(n2-.5)*.22*near)*smoothstep(330.,70.,distance(m,cap)+(n1-.5)*70.)*smoothstep(1.,7.,co)*(1.-br)*lush;
+  vec3 gr=mix(vec3(.46,.60,.25),vec3(.36,.52,.20),n1)*(1.+tx(grass,m,70.)*1.1*near)*(1.-shd*.3);col=mix(col,gr,v*.82);
+  float y0=dot(col,vec3(.35,.5,.15));col=mix(col,mix(vec3(y0),col,1.14)*vec3(1.015,1.02,1.03)+vec3(.012,.014,.02),lush);
+  float lit=smoothstep(3.2,6.,hp)*T.g;col=mix(col,vec3(.93,.88,.78)*(1.+tx(pave,m,74.)*.7*near),lit*lush*.75);}   // طرق رخام
  float gy=dot(col,vec3(.35,.5,.15));col=mix(col,mix(vec3(gy),col,.72)*vec3(1.05,.99,.90)+vec3(.035,.022,.0),dust*.75);
  // ---- ظل غيوم يمشي
  float cl=smoothstep(.50,.78,fb(m*.0021+vec2(t*.0042,t*.0018)));col*=1.-cl*.17*vec3(1.,.9,.72);
  col=mix(col,col*col*(3.-2.*col),.22);                        // تباين خفيف
  gl_FragColor=vec4(col,1.);
 }`;
-  let gl, U = {}, cv, field, key = '', texR, own = 0;
+  let gl, U = {}, cv, field, key = '', texR, own = 0, last = '', rest = 0;
   const G0 = { ok:false, frames:0 };
   const pot = (im, y, n) => { const o = document.createElement('canvas'); o.width = o.height = n; o.getContext('2d').drawImage(im, 0, y, n, n, 0, 0, n, n); return o; };
   const part = (im, y, w, h) => { const o = document.createElement('canvas'); o.width = w; o.height = h; o.getContext('2d').drawImage(im, 0, y, w, h, 0, 0, w, h); return o; };
@@ -92,7 +97,7 @@ void main(){
   // canvas اللوحة، pics: { map, coast, land, ground } صور محمّلة
   G0.start = (canvas, pics) => {
     try {
-      cv = canvas; const opt = { alpha:false, antialias:false, depth:false, stencil:false, powerPreference:'high-performance' }; gl = cv.getContext('webgl2', opt) || cv.getContext('webgl', opt); if (!gl || gl.getParameter(gl.MAX_TEXTURE_SIZE) < 4096) return false;
+      cv = canvas; const opt = { alpha:false, antialias:false, depth:false, stencil:false, powerPreference:'high-performance' }; gl = cv.getContext('webgl2', opt) || cv.getContext('webgl', opt); if (!gl || gl.getParameter(gl.MAX_TEXTURE_SIZE) < 4096) return false; gl.getError(); key = last = '';
       const pr = own = gl.createProgram(); for (const [k, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const h = gl.createShader(k); gl.shaderSource(h, src); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(h)); gl.attachShader(pr, h); }
       gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(pr)); gl.useProgram(pr);
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,3,-1,-1,3]), gl.STATIC_DRAW); const a = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
@@ -126,7 +131,6 @@ void main(){
   };
   G0.size = (w, h) => { if (cv && (cv.width !== w || cv.height !== h)) { cv.width = w; cv.height = h; } };
   // cx, cy بالخريطة، k = بكسل شاشة لكل بكسل خريطة
-  let last = '', rest = 0;
   G0.draw = o => { const now = [o.cx, o.cy, o.k, cv.width, key, o.wave].join(); if (now === last && ++rest % 3) return; last = now;   // الكاميرا واقفة: الموج يكفيه ثلث الإطارات
     gl.viewport(0, 0, cv.width, cv.height); gl.uniform2f(U.res, cv.width, cv.height); gl.uniform2f(U.cam, o.cx, o.cy); gl.uniform1f(U.px, 1/o.k); gl.uniform1f(U.t, o.t % 3600); gl.uniform1f(U.era, o.era); gl.uniform1f(U.cine, o.cine ? 1 : 0); gl.uniform1f(U.wave, o.wave || 0); gl.uniform2f(U.cap, ...(o.cap || [0, 0])); gl.drawArrays(gl.TRIANGLES, 0, 3); G0.frames++; };
   return G0;

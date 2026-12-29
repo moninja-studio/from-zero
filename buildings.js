@@ -12,7 +12,7 @@ function drawPalace(g, region, lvl) {
   if (lvl > 1) { box(g, -11, -13, 21, 27, shadeCol(k.mud, 1.16), { d: 7, crown: gold, win: k.door, rows: 3 }); box(g, -5, -41, 10, 9, '#2f7f8c', { d: 4, crown: gold, door: INK }); banner(g, 1, -51, 10, gold); }
   if (lvl > 2) { for (const x of [-37, 29]) { box(g, x, -9, 12, 20, shadeCol(k.mud, 1.08), { d: 5, crown: gold, win: k.door, rows: 2 }); palm(g, x + 3, -29, .5); palm(g, x + 11, -30, .55); } }
 }
-function drawBuilding(g, type, region, e) { building(g, type, region, e); if (e < 2) return;
+function drawBuilding(g, type, region, e) { if (['glass','paper','wisdom'].includes(type)) type = 'attar'; building(g, type, region, e); if (e < 2) return;
   // زينة عصر القوافل
   if (type === 'press') { awning(g, -9, 5, '#d49a35'); banner(g, -13, 1, 15, '#6f3d86'); } if (type === 'loom') banner(g, -14, 2, 16, '#b23a2a');
   if (type === 'kiln') banner(g, 12, -1, 13, '#2f6d7a'); if (type === 'pit') banner(g, 13, -4, 12, '#d49a35'); if (type === 'pasture') banner(g, 13, -3, 12, '#4c7a2c');

@@ -3,9 +3,9 @@
 const GRID = typeof module !== 'undefined' ? require('./grid.js') : globalThis.GRID;
 const B = {
   W: GRID.W, H: GRID.H,
-  GOODS: ['dates','wool','clay','syrup','sadu','pottery','incense','perfume','pearl'], OLD: 6,   // أول 6 بضائع من العصر الأول
-  NAMES: { dates:'تمر', wool:'صوف', clay:'طين', syrup:'دبس', sadu:'سدو', pottery:'فخار', incense:'لبان', perfume:'عطر', pearl:'لؤلؤ' },
-  BASE: { dates:2, wool:3, clay:2, syrup:9, sadu:13, pottery:8, incense:12, perfume:30, pearl:42 },
+  GOODS: ['dates','wool','clay','syrup','sadu','pottery','incense','perfume','pearl','glass','paper'], OLD: 6,   // أول 6 بضائع من العصر الأول
+  NAMES: { dates:'تمر', wool:'صوف', clay:'طين', syrup:'دبس', sadu:'سدو', pottery:'فخار', incense:'لبان', perfume:'عطر', pearl:'لؤلؤ', glass:'زجاج', paper:'ورق' },
+  BASE: { dates:2, wool:3, clay:2, syrup:9, sadu:13, pottery:8, incense:12, perfume:30, pearl:42, glass:58, paper:34 },
   CAP: 40, AUTO_LOT: 3, AUTO_PRICE: 0.7, HOLD_LOSS: 2,   // HOLD_LOSS: كم ينزل عدّاد الفوز كل ثانية إذا راحت الصدارة
   BUILD: {
     road:     { name:'طريق', cost:5 },
@@ -23,6 +23,10 @@ const B = {
     port:     { name:'ميناء', cost:200, shore:true, workers:3, era:2 },   // على الساحل. كل ميناء يشغّل سفينة وحدة
     pearl:    { name:'مغاص لؤلؤ', cost:260, shore:true, out:'pearl', rate:0.06, workers:4, era:2 },   // على الساحل. الغواصين يوقفون والبحر هايج
     attar:    { name:'بيت العطور', cost:260, on:'sand', in:'incense', need:1, out:'perfume', rate:0.1, workers:4, era:2 },
+    // عصر العلوم: الزجاج من رمل الصحراء، والورق من ليف النخل، وبيت الحكمة ياكل ورق ويطلّع علم
+    glass:    { name:'معمل زجاج', cost:900, on:'sand', out:'glass', rate:0.08, workers:5, era:3 },
+    paper:    { name:'معمل ورق', cost:700, on:'sand', in:'dates', need:2, out:'paper', rate:0.12, workers:4, era:3 },
+    wisdom:   { name:'بيت الحكمة', cost:1500, on:'sand', in:'paper', need:1, out:'lore', rate:0.05, workers:6, era:3 },
   },
   // القافلة تحمل اللي تطلبه المدينة، وترجع بذهب ولبان. الأبعد يدفع أكثر، وبدون حراسة ممكن تنهب
   CAR: { load:12, every:90, base:1.5, far:0.02, incense:5, farIncense:0.12, wait:16, pace:0.9, guard:60, risk:0.3, want:['sadu','dates','pottery','wool','syrup'] },
@@ -33,12 +37,24 @@ const B = {
   PALACE: [700, 1300, 2200], PALACE_WIN: 2, PALACE_TRADE: 0.08, PALACE_ROOM: 6, PALACE_MOOD: 5, PALACE_GROW: 1.45, PALACE_MORE: 0.03,   // توسعة العاصمة
   START_GOLD: 260, START_POP: 6,
   FOOD_PER_POP: 0.02,          // تمر بالثانية لكل ساكن
+  IMPORT: 2,                   // من عصر العلوم: إذا قلّ التمر المدينة تشتري أكلها، وهذا سعر الوحدة بالذهب
   DIST_LOSS: 0.04, MIN_EFF: 0.4,
   SELL_LOT: 10,
   DROP_PER_UNIT: 0.012,        // كل وحدة مباعة تنزل السعر
   RECOVER: 0.008,              // رجوع السعر كل ثانية
   MIN_PRICE: 0.35, MAX_PRICE: 1.8,
   ERA: { gold:1100, pop:22, sadu:12, pottery:12, syrup:12 }, ERA_PICK: 2,   // يكفي أي بضاعتين من الثلاث
+  ERA3: { gold:9000, pop:60, palace:4, sadu:20, pottery:20, perfume:15 }, ERAS: 3, ERA_NAMES: ['', 'عصر الممالك', 'عصر القوافل', 'عصر العلوم'],
+  // العلوم: تختار ترتيبها، وكل علم أغلى من اللي قبله (LORE علم، وSCI_GOLD ذهب). اللي سبقك له منافس أرخص عليك (SPREAD)، والأول في العصر ياخذ أول علم هدية
+  LORE: [10, 18, 30, 46, 66, 90], SCI_GOLD: [1500, 3500, 7000, 12000, 19000, 28000], SPREAD: 0.7,
+  SCI: {
+    saqiya:   { name:'الساقية',      text:'نخلك ومراعيك تنتج أكثر بالثلث', field:1.33 },
+    astro:    { name:'الأسطرلاب',    text:'قوافلك وسفنك أسرع بالخُمس', pace:0.8 },
+    loom:     { name:'النول الكبير', text:'ورشك تنتج أكثر بالربع', craft:1.25 },
+    hospital: { name:'البيمارستان',  text:'ناسك أرضى، والأزمات أخف', mood:8, crisis:0.6 },
+    mint:     { name:'دار السك',     text:'تبيع أغلى بـ10٪', sell:1.1 },
+    map:      { name:'خريطة العالم', text:'رحلاتك تدفع أكثر بالخُمس', pay:1.2 },
+  },
   // عهد المدينة: أول دولة توصل لها قوافل سالمة بهذا العدد تكسبه لحالها. وجمع العهود طريق ثاني للفوز بدل تكبير العاصمة
   PACT: { trips:2, win:3, last:600 }, PACT_LOVE: 1.4,   // PACT_LOVE: قد ايش المنافس يفضّل مدينة عهدها فاضي
   GIFT: 1.2,                   // طريق القوافل: زيادة على كل بيعة لأول من يدخل
@@ -46,20 +62,24 @@ const B = {
   // الألقاب: كل لقب ياخذه أول من يوصل للرقم، وما ينتقل. إذا خلصت كلها يفوز صاحب أكثر ألقاب
   TITLES: {
     era:     { name:'رائد القوافل',  text:'أول من يدخل عصر القوافل', need:1 },
+    era3:    { name:'رائد العلوم',   text:'أول من يدخل عصر العلوم', need:1 },
     trade:   { name:'سيد التجارة',   text:'امسك صدارة التجارة', need:1 },
     pacts:   { name:'صاحب العهود',   text:'عهود معك بنفس الوقت', need:3 },
     town:    { name:'عامر الديرة',   text:'سكان', need:90 },
-    land:    { name:'سيد القوافل',   text:'قوافل رجعت سالمة', need:40 },
-    sea:     { name:'سيد البحر',     text:'سفن رجعت سالمة', need:16 },
-    offers:  { name:'وفيّ الكلمة',   text:'طلبيات سلمتها', need:12 },
-    syrup:   { name:'سيد الدبس',     text:'ذهب من بيع الدبس', need:9000 },
-    pottery: { name:'سيد الفخار',    text:'ذهب من بيع الفخار', need:9000 },
-    sadu:    { name:'سيد السدو',     text:'ذهب من بيع السدو', need:14000 },
-    perfume: { name:'سيد العطور',    text:'ذهب من بيع العطر', need:16000 },
-    pearl:   { name:'سيد اللؤلؤ',    text:'ذهب من بيع اللؤلؤ', need:5000 },
+    land:    { name:'سيد القوافل',   text:'قوافل رجعت سالمة', need:56 },
+    sea:     { name:'سيد البحر',     text:'سفن رجعت سالمة', need:26 },
+    offers:  { name:'وفيّ الكلمة',   text:'طلبيات سلمتها', need:19 },
+    syrup:   { name:'سيد الدبس',     text:'ذهب من بيع الدبس', need:24000 },
+    pottery: { name:'سيد الفخار',    text:'ذهب من بيع الفخار', need:24000 },
+    sadu:    { name:'سيد السدو',     text:'ذهب من بيع السدو', need:38000 },
+    perfume: { name:'سيد العطور',    text:'ذهب من بيع العطر', need:42000 },
+    pearl:   { name:'سيد اللؤلؤ',    text:'ذهب من بيع اللؤلؤ', need:11000 },
+    glass:   { name:'سيد الزجاج',    text:'ذهب من بيع الزجاج', need:45000 },
+    paper:   { name:'سيد الورق',     text:'ذهب من بيع الورق', need:20000 },
+    science: { name:'منارة العلم',   text:'علوم اكتشفتها', need:6 },
     joy:     { name:'محبوب الناس',   text:'دقايق والناس راضين', need:15 },
-    palace:  { name:'العاصمة العظيمة', text:'توسعات العاصمة', need:9 },
-    gold:    { name:'بيت المال',     text:'ذهب عندك بنفس الوقت', need:30000 },
+    palace:  { name:'العاصمة العظيمة', text:'توسعات العاصمة', need:13 },
+    gold:    { name:'بيت المال',     text:'ذهب عندك بنفس الوقت', need:80000 },
   },
   SHARE_HOLD: 60, TRADE_MEMORY: 0.995,
   // حسب عدد الدول: [نسبة الفوز، أقل نسبة بعد ما تنزل، نزول السعر مع كل وحدة]
@@ -103,7 +123,7 @@ const blocked = c => c.land === 'mountain' || c.land === 'sea';
 const makeMap = () => GRID.land.flatMap(r => [...r].map(ch => ({ land: LAND[ch], b:null, owner:null })));
 
 const nation = () => ({ gold:B.START_GOLD, pop:B.START_POP, store:Object.fromEntries(B.GOODS.map(g => [g, g==='dates'?10:0])),
-  region:null, capital:null, room:B.START_POP, happy:55, fx:{}, lost:[], era:1, palace:0, cars:[], khans:0, ports:[], trust:{}, gift:false, trade:0, hunger:false,
+  region:null, capital:null, room:B.START_POP, happy:55, fx:{}, lost:[], era:1, palace:0, cars:[], khans:0, ports:[], trust:{}, sci:[], lore:0, gift:false, trade:0, hunger:false,
   stat:{ hunger:0, idle:0, offers:0, eraAt:0, sold:{} } });
 const all = s => ['me', ...s.rivals];
 const nameOf = (s, who) => who === 'me' ? 'أنت' : B.TYPE[s[who].type].name;
@@ -116,7 +136,7 @@ const count = (s, who, t) => { let k = 0; for (const i of own(s, who)) if (s.map
 
 function create(seed, rivals = 4, level = 'normal') {
   const s = { level, seed: seed >>> 0 || 1, t:0, me:nation(), rivals:Array.from({ length:rivals }, (_, i) => 'r' + (i+1)), price:Object.fromEntries(B.GOODS.map(g => [g,1])),
-    offer:null, event:null, news:[], hold:{}, winner:null, firstEra:null, pacts:{}, pactEnd:{}, titles:{} };
+    offer:null, event:null, news:[], hold:{}, winner:null, firstEra:null, firstEra3:null, pacts:{}, pactEnd:{}, titles:{} };
   for (const r of s.rivals) s[r] = nation();
   s.map = makeMap();
   return s;
@@ -126,7 +146,7 @@ const say = (s, text) => { s.news.unshift(text); s.news.length = Math.min(s.news
 
 // تبدا من منطقة، والمنافسين ياخذون الباقي بطبائع مختلفة
 // ميزة الشخصية وسلبيتها. اللي بدون شخصية (لعبة محفوظة قديمة) ما يتغير عليه شي
-const fx = (n, k, none = 1) => B.TYPE[n.type]?.fx?.[k] ?? none;
+const fx = (n, k, none = 1) => { let v = B.TYPE[n.type]?.fx?.[k] ?? none; for (const id of n.sci || []) { const q = B.SCI[id][k]; if (q !== undefined) v = none ? v * q : v + q; } return v; };   // ومعها العلوم اللي اكتشفها
 const costOf = (n, t) => Math.round(B.BUILD[t].cost * fx(n, 'build'));
 // فعل الشخصية: خطف أو خطفت
 const did = (s, who, verb) => verb + (B.TYPE[s[who].type]?.she ? 'ت' : '');
@@ -181,7 +201,7 @@ const rough = t => Math.floor(t / B.WIND.every) % (B.WIND.rough + 1) === B.WIND.
 function canBuild(s, who, type, x, y) {
   const c = at(s, x, y), n = s[who], def = B.BUILD[type];
   if (!n.capital) return 'اختر مكان عاصمتك';
-  if (def.era > n.era) return def.name + ' يفتح في عصر القوافل';
+  if (def.era > n.era) return `${def.name} يفتح في ${B.ERA_NAMES[def.era]}`;
   if (c.b) return 'المكان مشغول';
   if (blocked(c)) return c.land === 'sea' ? 'بحر' : 'جبل';
   if (def.shore && !shore(y*B.W+x)) return def.name + ' ما ينبني إلا على ساحل البحر';
@@ -222,21 +242,32 @@ function takeOffer(s, who = 'me') {
 }
 
 // وش يحتاج العصر الجاي: ينقص الذهب إذا فيه دول سبقتك
-function eraNeed(s, who) { const before = all(s).filter(w => w !== who && s[w].era > 1).length; return { ...B.ERA, gold: Math.round(B.ERA.gold * (1 - B.LATE_DISCOUNT * before) / 10) * 10 }; }
+const eraOf = n => n.era === 1 ? B.ERA : n.era === 2 ? B.ERA3 : {};
+function eraNeed(s, who) { const E = eraOf(s[who]), before = all(s).filter(w => w !== who && s[w].era > s[who].era).length; return E.gold ? { ...E, gold: Math.round(E.gold * (1 - B.LATE_DISCOUNT * before) / 10) * 10 } : {}; }
 // البضاعة الناقصة تطلع بس إذا ما كملت أي بضاعتين
-const eraGoods = (s, who) => Object.keys(B.ERA).filter(k => k in s[who].store && s[who].store[k] >= B.ERA[k]);
+const eraGoods = (s, who) => { const E = eraOf(s[who]); return Object.keys(E).filter(k => k in s[who].store && s[who].store[k] >= E[k]); };
 function eraMissing(s, who) {
   const n = s[who], enough = eraGoods(s, who).length >= B.ERA_PICK;
   return Object.entries(eraNeed(s, who)).filter(([k, v]) => k in n.store ? !enough && n.store[k] < v : n[k] < v).map(([k]) => k);
 }
 function advance(s, who) {
-  const n = s[who]; if (n.era > 1 || eraMissing(s, who).length) return false;
-  n.gold -= eraNeed(s, who).gold; for (const k of eraGoods(s, who).sort((a, b) => n.store[b] - n.store[a]).slice(0, B.ERA_PICK)) n.store[k] -= B.ERA[k];
+  const n = s[who]; if (n.era >= B.ERAS || eraMissing(s, who).length) return false; const E = eraOf(n);
+  n.gold -= eraNeed(s, who).gold; for (const k of eraGoods(s, who).sort((a, b) => n.store[b] - n.store[a]).slice(0, B.ERA_PICK)) n.store[k] -= E[k];
+  if (n.era === 2) { n.era = 3; n.stat.era3At = s.t;
+    if (!s.firstEra3) { s.firstEra3 = who; n.freeSci = true; say(s, who === 'me' ? 'أنت أول من دخل عصر العلوم! هديتك: أول علم ببلاش' : `${nameOf(s, who)} ${did(s, who, 'سبق')} لعصر العلوم وأخذ الهدية`); }
+    else say(s, who === 'me' ? 'دخلت عصر العلوم' : `${nameOf(s, who)} ${did(s, who, 'دخل')} عصر العلوم`);
+    return true; }
   n.era = 2; n.stat.eraAt = s.t;
   if (!s.firstEra) { s.firstEra = who; n.gift = true; say(s, who==='me' ? 'أنت أول من دخل عصر القوافل! هديتك: طريق القوافل (+20٪)' : nameOf(s, who) + ' ' + did(s, who, 'سبق') + ' لعصر القوافل وأخذ الهدية'); }
   else say(s, who==='me' ? 'دخلت عصر القوافل' : nameOf(s, who) + ' دخل عصر القوافل');
   return true;
 }
+
+// العلوم: كم يكلف العلم الجاي، وليش ما تقدر، والاكتشاف
+const sciCost = (s, who, id) => { const n = s[who], k = Math.min(n.sci.length, B.LORE.length - 1); if (n.freeSci) return { lore:0, gold:0 }; const q = all(s).some(w => w !== who && s[w].sci.includes(id)) ? B.SPREAD : 1; return { lore: Math.round(B.LORE[k] * q), gold: Math.round(B.SCI_GOLD[k] * q / 100) * 100 }; };
+function sciWhy(s, who, id) { const n = s[who], c = sciCost(s, who, id); if (n.era < 3) return 'يفتح في عصر العلوم'; if (n.sci.includes(id)) return 'اكتشفته'; if (n.lore < c.lore) return `ناقصك علم: ${Math.floor(n.lore)}/${c.lore}`; return n.gold < c.gold ? 'الذهب ما يكفي' : null; }
+function study(s, who, id) { const n = s[who]; if (sciWhy(s, who, id)) return false; const c = sciCost(s, who, id); n.lore -= c.lore; n.gold -= c.gold; n.freeSci = false; n.sci.push(id); say(s, who === 'me' ? `اكتشفت ${B.SCI[id].name}: ${B.SCI[id].text}` : `${nameOf(s, who)} ${did(s, who, 'اكتشف')} ${B.SCI[id].name}`); return true; }
+function autoStudy(s, who) { const L = Object.keys(B.SCI), k = Math.max(0, Object.keys(B.TYPE).indexOf(s[who].type)); for (let i = 0; i < L.length; i++) if (study(s, who, L[(i + k) % L.length])) return true; return false; }   // كل شخصية تبدا بعلم
 
 // عهود المدن
 const pactsOf = (s, who) => Object.keys(s.pacts).filter(r => s.pacts[r] === who);
@@ -249,7 +280,7 @@ function trust(s, who, r, k = 1) { // وصلت قافلة سالمة
 
 // كم وصلت الدولة في كل لقب
 const sold = g => (s, n) => n.stat.sold[g] || 0;
-const SCORE = { era:(s, n, who) => s.firstEra === who ? 1 : 0, trade:(s, n, who) => (s.hold[who] || 0) / holdNeed(s) * .99, pacts:(s, n, who) => pactsOf(s, who).length, town:(s, n) => n.pop, land:(s, n) => n.stat.land || 0, sea:(s, n) => n.stat.sea || 0, offers:(s, n) => n.stat.offers, syrup:sold('syrup'), pottery:sold('pottery'), sadu:sold('sadu'), perfume:sold('perfume'), pearl:sold('pearl'), joy:(s, n) => (n.stat.joy || 0) / 60, palace:(s, n) => n.palace, gold:(s, n) => n.gold };
+const SCORE = { era:(s, n, who) => s.firstEra === who ? 1 : 0, era3:(s, n, who) => s.firstEra3 === who ? 1 : 0, science:(s, n) => n.sci.length, glass:sold('glass'), paper:sold('paper'), trade:(s, n, who) => (s.hold[who] || 0) / holdNeed(s) * .99, pacts:(s, n, who) => pactsOf(s, who).length, town:(s, n) => n.pop, land:(s, n) => n.stat.land || 0, sea:(s, n) => n.stat.sea || 0, offers:(s, n) => n.stat.offers, syrup:sold('syrup'), pottery:sold('pottery'), sadu:sold('sadu'), perfume:sold('perfume'), pearl:sold('pearl'), joy:(s, n) => (n.stat.joy || 0) / 60, palace:(s, n) => n.palace, gold:(s, n) => n.gold };
 // بعد ساعة ونص تخف شروط الألقاب الباقية شوي شوي، عشان ما يعلق لقب للأبد
 const titleNeed = (s, id) => { const E = B.TITLE_EASE, q = B.TITLES[id].need; return q <= 3 ? q : Math.ceil(q * Math.max(E.min, 1 - Math.max(0, s.t - E.after) / E.every * E.by)); };
 const score = (s, who, id) => s.titles[id] === who ? titleNeed(s, id) : SCORE[id](s, s[who], who), titlesOf = (s, who) => Object.keys(s.titles).filter(k => s.titles[k] === who);
@@ -267,9 +298,9 @@ function renewPacts(s) { for (const r of Object.keys(s.pacts)) { s.pactEnd[r] ??
 const wants = (s, region) => B.CAR.want[(Object.keys(B.REGION).indexOf(region) + Math.floor(s.t / B.CAR.every)) % B.CAR.want.length];
 function trip(s, who, to, sea) {
   if (sea) { const n = s[who], S = B.SHIP, leg = seaLeg(s, who, to); if (!leg) return null; const far = leg[1].length, good = wants(s, to), time = Math.round((S.wait + far * S.pace) * fx(n, 'pace') * pactSum(s, who, 'pace', 1, (a, v) => a * v));
-    return { to, good, sea:true, port:leg[0], qty:S.load, pay: Math.round(S.load * B.BASE[good] * (B.CAR.base + far * S.far) * bonus(s, who) * pactSum(s, who, 'pay', 1, (a, v) => a * v)), incense: Math.round(S.incense + far * S.farIncense) + pactSum(s, who, 'incense', 0, (a, v) => a + v), time, risk: Math.min(.85, (rough(s.t + Math.floor(time / 2)) ? S.rough : S.storm) * fx(n, 'risk')) }; }
+    return { to, good, sea:true, port:leg[0], qty:S.load, pay: Math.round(S.load * B.BASE[good] * (B.CAR.base + far * S.far) * bonus(s, who) * fx(n, 'pay') * pactSum(s, who, 'pay', 1, (a, v) => a * v)), incense: Math.round(S.incense + far * S.farIncense) + pactSum(s, who, 'incense', 0, (a, v) => a + v), time, risk: Math.min(.85, (rough(s.t + Math.floor(time / 2)) ? S.rough : S.storm) * fx(n, 'risk')) }; }
   const n = s[who], C = B.CAR, [a, b] = [GRID.start[n.region], GRID.start[to]], far = Math.hypot(a[0]-b[0], a[1]-b[1]), good = wants(s, to);
-  return { to, good, qty: C.load, pay: Math.round(C.load * B.BASE[good] * (C.base + far * C.far) * bonus(s, who) * pactSum(s, who, 'pay', 1, (a, v) => a * v)), incense: Math.round(C.incense + far * C.farIncense) + pactSum(s, who, 'incense', 0, (a, v) => a + v), time: Math.round((C.wait + far * C.pace) * fx(n, 'pace') * (B.REGION[n.region].coast ? 1 : B.INLAND.pace) * pactSum(s, who, 'pace', 1, (a, v) => a * v)) };
+  return { to, good, qty: C.load, pay: Math.round(C.load * B.BASE[good] * (C.base + far * C.far) * bonus(s, who) * fx(n, 'pay') * pactSum(s, who, 'pay', 1, (a, v) => a * v)), incense: Math.round(C.incense + far * C.farIncense) + pactSum(s, who, 'incense', 0, (a, v) => a + v), time: Math.round((C.wait + far * C.pace) * fx(n, 'pace') * (B.REGION[n.region].coast ? 1 : B.INLAND.pace) * pactSum(s, who, 'pace', 1, (a, v) => a * v)) };
 }
 function sendWhy(s, who, to, guard, sea) {
   const n = s[who], q = trip(s, who, to, sea);
@@ -305,7 +336,7 @@ function caravans(s, who) {
 // أفضل رحلة تقدر عليها، والمدينة اللي عهدها فاضي أغلى
 function autoSend(s, who) {
   const worth = q => q.pay * (1 - (q.risk || 0) * .5) / q.time * (s.pacts[q.to] ? 1 : B.PACT_LOVE + (s[who].trust[q.to] || 0) * .5 + (q.sea ? .7 : 0));
-  const best = Object.keys(B.REGION).filter(r => r !== s[who].region).flatMap(r => [false, true].filter(sea => !sendWhy(s, who, r, false, sea)).map(sea => trip(s, who, r, sea))).filter(q => !(q.risk > .3 && s[who].type !== 'racer')).sort((a, b) => worth(b) - worth(a))[0];
+  const best = Object.keys(B.REGION).filter(r => r !== s[who].region).flatMap(r => [false, true].filter(sea => !sendWhy(s, who, r, false, sea)).map(sea => trip(s, who, r, sea))).filter(q => !(q.risk > .3 && s[who].type !== 'racer') && s[who].store[q.good] - q.qty >= eraKeep(s, who, q.good)).sort((a, b) => worth(b) - worth(a))[0];
   if (best) send(s, who, best.to, s[who].gold > 300 && s[who].type !== 'racer', best.sea);
 }
 function palace(s, who) {
@@ -316,7 +347,7 @@ function palace(s, who) {
 function produce(s, who) {
   const n = s[who], d = distances(s, who), good = B.REGION[n.region].good;
   n.state = {}; n.khans = 0; n.ports = [];                // حالة كل مبنى: workers أو input أو full
-  let free = n.pop;
+  let free = n.pop; const craft = fx(n, 'craft'), field = fx(n, 'field');
   const eff = (n.hunger ? 0.5 : 1) * (0.75 + n.happy / 200);
   const wells = [...d.keys()].filter(i => s.map[i].b === 'well');
   const pact = t => pactSum(s, who, 'good', 1, (a, v) => a * (v[t] || 1));
@@ -327,16 +358,17 @@ function produce(s, who) {
     if (free < def.workers) { n.state[i] = 'workers'; continue; }
     if (!def.out) { free -= def.workers; s.map[i].b === 'port' ? n.ports.push(i) : n.khans++; continue; }
     if (s.map[i].b === 'pearl' && rough(s.t)) { n.state[i] = 'sea'; continue; }
-    let q = def.rate * (good[s.map[i].b] || 1) * pact(s.map[i].b) * boost(i) * eff * Math.max(B.MIN_EFF, 1 - B.DIST_LOSS * (dist - 1));
-    q = Math.min(q, B.CAP - n.store[def.out]);
+    let q = def.rate * (good[s.map[i].b] || 1) * pact(s.map[i].b) * (def.in ? craft : def.on === 'oasis' || def.on === 'grass' ? field : 1) * boost(i) * eff * Math.max(B.MIN_EFF, 1 - B.DIST_LOSS * (dist - 1));
+    q = Math.min(q, def.out === 'lore' ? q : B.CAP - n.store[def.out]);
     if (q <= 0) { n.state[i] = 'full'; continue; }
     if (def.in) q = Math.min(q, n.store[def.in] / def.need);
     if (q <= 0.001) { n.state[i] = 'input'; continue; }
     free -= def.workers;
     if (def.out === 'pearl' && Math.floor(n.store.pearl + q) > Math.floor(n.store.pearl) && rng(s) < B.DANA.odds) { const v = Math.round(B.DANA.gold * bonus(s, who)); n.gold += v; n.trade += v; n.stat.dana = (n.stat.dana || 0) + 1; n.stat.danaAt = i; if (who === 'me') say(s, `الغواصين لقوا دانة! +${v} ذهب`); }
-    n.store[def.out] += q; if (def.in) n.store[def.in] -= q * def.need;
+    if (def.out === 'lore') n.lore += q; else n.store[def.out] += q; if (def.in) n.store[def.in] -= q * def.need;
   }
   const food = n.pop * B.FOOD_PER_POP * fx(n, 'eat');
+  const lack = (food - n.store.dates) * B.IMPORT; n.buys = n.era > 2 && lack > 0 && n.gold >= lack ? lack : 0; if (n.buys) { n.gold -= lack; n.store.dates = food; }
   n.hunger = n.store.dates < food; if (n.hunger) n.stat.hunger++; if (Object.values(n.state).includes('workers')) n.stat.idle++;
   n.store.dates = Math.max(0, n.store.dates - food);
   let mood = B.MOOD_BASE + fx(n, 'mood', 0) - (n.hunger ? B.MOOD_HUNGER : 0) + (n.fx.party > s.t ? 20 : 0) + Math.min(3, n.palace) * B.PALACE_MOOD;
@@ -369,6 +401,7 @@ function autoPlace(s, who, type) {
 }
 const GROW = [['farm',2],['well',1],['loom',1],['kiln',1],['press',1],['pasture',1],['pit',1],['attar',1]];   // العدد بعد ثالث توسعة، ويزيد واحد مع كل توسعة
 const ERA2 = [['khan',1],['attar',1],['khan',2],['khan',3]], ERA2_SEA = [['khan',1],['port',1],['attar',1],['pearl',1],['khan',2],['port',2]];
+const ERA3 = [['paper',1],['wisdom',1],['glass',1],['paper',2],['glass',2],['glass',3]];
 const PLAN = [['farm',2],['pit',1],['pasture',1],['kiln',1],['loom',1],['press',1],['well',1],['farm',3],['pasture',2],['souq',1],['pit',2]];
 const jobsOf = (s, who) => { let k = 0; for (const i of own(s, who)) k += B.BUILD[s.map[i].b]?.workers || 0; return k; };
 function autoBuild(s, who, type = B.TYPE[s[who].type]) {
@@ -380,9 +413,10 @@ function autoBuild(s, who, type = B.TYPE[s[who].type]) {
     if (have(t) < k && autoPlace(s, who, t)) return true;
   if (n.era > 1) for (const [t, k] of B.REGION[n.region].coast ? ERA2_SEA : ERA2)
     if (have(t) < k && n.gold > costOf(n, t) && autoPlace(s, who, t)) return true;
+  if (n.era > 2) for (const [t, k] of ERA3) if (have(t) < k && n.gold > costOf(n, t) && autoPlace(s, who, t)) return true;
   // المدينة تكبر مع كل توسعة للعاصمة، عشان المنافس ما يوقف بنص اللعبة
   const k = who !== 'me' && s.t < B.AI_LATE ? 0 : Math.min(B.AI_GROW, n.palace - 2); if (k > 0) for (const [t, m] of GROW) if (have(t) < m + k && n.gold > costOf(n, t) * 2 && autoPlace(s, who, t)) return true;
-  return n.room < (type?.homes || B.ERA.pop + 4) + (n.era > 1 ? 16 : 0) + Math.max(0, k) * 12 && autoPlace(s, who, 'house');
+  return n.room < (type?.homes || B.ERA.pop + 4) + (n.era > 1 ? 16 : 0) + (n.era > 2 ? 24 : 0) + Math.max(0, k) * 12 && autoPlace(s, who, 'house');
 }
 
 // الأزمات والفرص: كل وحدة قرار من خيارين، وإذا سكتّ يصير الخيار الثاني
@@ -421,13 +455,15 @@ function aiTurn(s, who) {
   advance(s, who); later(s, who);
 }
 // قرارات عصر القوافل: قافلة، وبعدها العاصمة إذا فاض الذهب
-function later(s, who) { if (s[who].era < 2) return; autoSend(s, who); if (s[who].gold > palaceCost(s[who]) * 1.25) palace(s, who); }
+// قرّب من عصر العلوم؟ يحوش له بدل ما يكبّر العاصمة
+const saving = (s, who) => s[who].era === 2 && s[who].palace >= B.ERA3.palace && eraMissing(s, who).length > 0;
+function later(s, who) { if (s[who].era < 2) return; autoSend(s, who); if (s[who].era > 2) autoStudy(s, who); if (saving(s, who)) return; if (s[who].gold > palaceCost(s[who]) * 1.25) palace(s, who); }
 
 const holdNeed = s => s.t > 1200 ? B.SHARE_HOLD / 2 : B.SHARE_HOLD;   // بعد 20 دقيقة يكفي نص المدة
 const winShare = s => Math.max(field(s)[1], field(s)[0] - Math.max(0, s.t - B.EASE_AFTER) / 60 * B.EASE_PER_MIN);
 
 // بيع تلقائي: لكل بضاعة كم تخلي عندك. ما يلمس بضاعة العصر الجاي، وما يبيع بسعر طايح إلا إذا قرّب المخزن يمتلي
-const eraKeep = (s, who, g) => s[who].era > 1 || !(g in B.ERA) ? 0 : eraGoods(s, who).filter(k => k !== g).length >= B.ERA_PICK ? 0 : B.ERA[g];
+const eraKeep = (s, who, g) => { const n = s[who], E = eraOf(n); if (g === 'paper' && count(s, who, 'wisdom') && n.sci.length < Object.keys(B.SCI).length) return 12; return !(g in E) || (n.era === 2 && n.palace < E.palace - 1) || eraGoods(s, who).filter(k => k !== g).length >= B.ERA_PICK ? 0 : E[g]; };   // والورق لبيت الحكمة
 function autoSell(s, who) {
   const n = s[who]; for (const g in n.auto || {}) {
     const extra = Math.floor(n.store[g] - Math.max(n.auto[g], eraKeep(s, who, g)));
@@ -505,10 +541,10 @@ function unpack(text) { const s = JSON.parse(text.replaceAll('"ai"', '"r1"')), m
   s.pacts ??= {}; s.rivals ??= ['r1']; s.level ??= 'normal'; for (const [i, b, o] of s.map) { m[i].b = b; m[i].owner = o; } s.map = m;
   for (const w of all(s)) { const n = s[w]; if (w !== 'me') n.type ??= 'trader'; n.stat ??= { hunger:0, idle:0, offers:0, eraAt:0, sold:{} }; if (n.room === undefined) { n.room = B.START_POP + 4 * m.filter(c => c.owner === w && c.b === 'house').length; n.happy = 55; n.fx = {}; n.lost = []; } }   // لعبة محفوظة من المرحلة 1
   for (const g of B.GOODS) { s.price[g] ??= 1; for (const w of all(s)) s[w].store[g] ??= 0; }   // قبل المرحلة 4
-  for (const w of all(s)) { const n = s[w]; n.palace ??= 0; n.trust ??= {}; n.cars ??= []; n.khans ??= 0; n.ports ??= []; }
+  for (const w of all(s)) { const n = s[w]; n.palace ??= 0; n.trust ??= {}; n.cars ??= []; n.khans ??= 0; n.ports ??= []; n.sci ??= []; n.lore ??= 0; } s.firstEra3 ??= null;
   s.pactEnd ??= {}; if (!s.titles) { s.titles = {}; if (s.winner) { s.titles.trade = s.winner; s.winner = null; } if (s.firstEra) s.titles.era = s.firstEra; }   // قبل الألقاب كان أول سيد تجارة ينهي اللعبة
   return s; }
 
-const api = { fx, costOf, did, B, create, settle, build, canBuild, remove, sell, takeOffer, advance, eraMissing, eraNeed, ranking, why, holdNeed, autoSell, eraKeep, eraGoods, pactsOf, canWin, palaceCost, score, titleNeed, titlesOf, podium, bonus, wants, trip, seaPath, shore, rough, windLeft, send, sendWhy, autoSend, palace, later, all, nameOf, count, jobsOf, distances, tick, autoBuild, winShare, roadTo, pack, unpack, EVENTS, eventCost, canPay, resolve, autoEvent };
+const api = { eraOf, sciCost, sciWhy, study, autoStudy, saving, fx, costOf, did, B, create, settle, build, canBuild, remove, sell, takeOffer, advance, eraMissing, eraNeed, ranking, why, holdNeed, autoSell, eraKeep, eraGoods, pactsOf, canWin, palaceCost, score, titleNeed, titlesOf, podium, bonus, wants, trip, seaPath, shore, rough, windLeft, send, sendWhy, autoSend, palace, later, all, nameOf, count, jobsOf, distances, tick, autoBuild, winShare, roadTo, pack, unpack, EVENTS, eventCost, canPay, resolve, autoEvent };
 if (typeof module !== 'undefined') module.exports = api; else root.Game = api;
 })(this);

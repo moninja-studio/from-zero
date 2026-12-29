@@ -46,7 +46,7 @@ const SND = (() => {
   const refuse = err => play(/ذهب/.test(err) ? 'nogold' : 'no');
 
   // ---- الموسيقى والخلفية: تتبع المرحلة ----
-  const SCENE = { pick:null, 0:'m0', 1:'m1', 2:'m2', cine:null, end0:null, end2:null };   // بدون ريح ولا همهمة: ضجيج الخلفية يوسّخ كل صوت فوقه
+  const SCENE = { pick:null, 0:'m0', 1:'m1', 2:'m2', 3:'m3', cine:null, end0:null, end2:null };   // بدون ريح ولا همهمة: ضجيج الخلفية يوسّخ كل صوت فوقه
   let scene = null, quiet = false; const lane = { music:{} };
   const setLane = safe((l, out, n, vol, delay, fadeIn) => { // يبدّل الحلقة: القديمة تذوب، والجديدة تبدأ من أولها
     if (l.n === n) { if (l.g) l.g.gain.setTargetAtTime(vol, x.currentTime, .4); l.vol = vol; return; }
@@ -55,12 +55,12 @@ const SND = (() => {
     load(n).then(safe(b => { if (l.n !== n || l.src) return; const src = x.createBufferSource(), g = x.createGain(), t = Math.max(x.currentTime, at), P = SOUNDS.pad; src.buffer = b; src.loop = true; src.loopStart = P; src.loopEnd = P + SOUNDS.loops[n][0]; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(l.vol, t + fadeIn); src.connect(g); g.connect(out); src.start(t, P); l.src = src; l.g = g; }), () => { l.n = null; });
   });
   const setScene = safe((k, delay = 0) => { scene = k; if (!x) return; const m = SCENE[k]; setLane(lane.music, musicG, m, m ? SOUNDS.loops[m][1] : 0, delay, .05); musicG.gain.setTargetAtTime(quiet ? .4 : 1, x.currentTime, .15); });
-  function accents() { setTimeout(() => { if (!quiet && (scene === 1 || scene === 2) && x.state === 'running') play(scene === 1 ? 'bird' : 'bells', .9 + Math.random()*.2); accents(); }, 12000 + Math.random()*18000); }   // طير أو أجراس بعيدة
+  function accents() { setTimeout(() => { if (!quiet && (scene > 0 && scene < 4) && x.state === 'running') play(scene === 1 ? 'bird' : 'bells', .9 + Math.random()*.2); accents(); }, 12000 + Math.random()*18000); }   // طير أو أجراس بعيدة
 
   // ---- الأحداث: نقارن الحالة بآخر مرة ----
   let was = null, grown = false; const ran = new Map();   // ورش اشتغلت
-  function look(s, paused, speed) { const n = s.me; return { s, t:s.t, cap:!!n.capital, pop:n.pop, trade:n.trade, cars:n.cars.length, back:n.stat.cars || 0, robbed:n.cars.filter(c => c.robbed).length, offers:n.stat.offers, offer:!!s.offer, event:s.event?.id, palace:n.palace, first:s.firstEra, winner:s.winner, hunger:n.hunger, paused, speed,
-    ready: !!n.capital && n.era === 1 && !Game.eraMissing(s, 'me').length, danger: !!n.capital && Object.keys(s.hold).some(w => w !== 'me' && s.hold[w] > 15) }; }
+  function look(s, paused, speed) { const n = s.me; return { s, t:s.t, cap:!!n.capital, pop:n.pop, trade:n.trade, cars:n.cars.length, back:n.stat.cars || 0, robbed:n.cars.filter(c => c.robbed).length, offers:n.stat.offers, offer:!!s.offer, event:s.event?.id, palace:n.palace, first:s.firstEra, first3:s.firstEra3, winner:s.winner, hunger:n.hunger, paused, speed,
+    ready: !!n.capital && n.era < Game.B.ERAS && !Game.eraMissing(s, 'me').length, danger: !!n.capital && Object.keys(s.hold).some(w => w !== 'me' && s.hold[w] > 15) }; }
   function shops(s, quietly) { // ورشة وصلت واشتغلت لأول مرة، أو رجعت بعد قطع
     const d = Game.distances(s, 'me'), st = s.me.state || {}; let hit = false;
     for (const i of ran.keys()) if (!d.has(i) || !s.map[i].b) ran.delete(i);
@@ -77,7 +77,7 @@ const SND = (() => {
       if (b.back > a.back) play('back'); else if (b.robbed > a.robbed) play('robbed'); else if (b.cars > a.cars) play('go');
       if (b.offers > a.offers) play('deal'); else if (b.offer && !a.offer) play('offer');
       if (b.palace > a.palace) play('palace');
-      if (b.first && !a.first && b.first !== 'me') play('rival');
+      if ((b.first && !a.first && b.first !== 'me' || b.first3 && !a.first3 && b.first3 !== 'me')) play('rival');
       if (b.danger && !a.danger) play('danger');
       if (b.hunger && !a.hunger) play('hunger');
       if (b.ready && !a.ready) play('ready');
