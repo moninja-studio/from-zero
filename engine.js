@@ -264,12 +264,15 @@ const traitVal = t => t.lv === 'base' ? null : B.HEIR.TRAIT[t.k][t.lv];
 // التسليم: سلسلة عشوائية لحالها من نفس المولّد، عشان ما تغيّر الأزمات والمواسم
 // الشريك: يمسك مهارة وحدة (role)، وعيبه إذا فيه عيب يشتغل دايم
 const mateFx = m => { const f = {}; for (const t of m.skills) if (t.k === m.role || t.lv === 'bad') f[t.k] = traitVal(t); return f; };
+// كل اسم له وجه ثابت من 3 وجوه للرجال و3 للنساء، فما نحتاج نحفظه
+const lookOf = q => Math.max(0, B.HEIR.NAMES[q.she ? 'f' : 'm'].indexOf(q.name)) % 3;
 const usedNames = s => all(s).flatMap(w => [s[w].heir?.name, s[w].mate?.name, B.TYPE[s[w].type]?.name, ...(s[w].match || []).map(q => q.name), ...(s[w].tree || []).map(q => q.name)]);
 // المرشحين للزواج، من بذرة اللعبة بدون ما نغيّرها. وكل واحد معه المدينة اللي بتزعل
 function suitors(s) {
   const n = s.me, H = B.HEIR, r = { seed:(s.seed ^ Math.imul(n.era + 40, 2654435761)) >>> 0 || 1 }, pick = l => l[Math.floor(rng(r) * l.length)], she = !isShe(n), used = usedNames(s), out = []; rng(r); rng(r);
   const lands = Object.keys(B.REGION).filter(x => x !== n.region), homes = s.rivals.map(w => s[w].region);
-  while (out.length < H.WED.match) { const to = pick(lands.filter(x => !out.some(q => q.r === x))), name = pick(H.NAMES[she ? 'f' : 'm'].filter(x => !used.includes(x))), skills = []; used.push(name);
+  while (out.length < H.WED.match) { const to = pick(lands.filter(x => !out.some(q => q.r === x))), free = H.NAMES[she ? 'f' : 'm'].filter(x => !used.includes(x)), fresh = free.filter(x => !out.some(q => lookOf(q) === lookOf({ name:x, she }))), name = pick(fresh.length ? fresh : free), skills = [];   // ثلاث مرشحين بثلاث وجوه
+    used.push(name);
     for (let i = 0; i < 3; i++) { const luck = rng(r); skills.push({ k:pick(Object.keys(H.TRAIT).filter(k => !skills.some(t => t.k === k))), lv:i < 2 ? 'good' : luck < H.WED.star ? 'star' : luck < H.WED.star + H.WED.bad ? 'bad' : 'good' }); }
     const foes = homes.filter(x => x !== to); out.push({ r:to, name, she, skills, angry:pick(foes.length ? foes : lands.filter(x => x !== to)) }); }
   return out;
@@ -628,6 +631,6 @@ function unpack(text) { const s = JSON.parse(text.replaceAll('"ai"', '"r1"')), m
   if (!s.titles) { s.titles = {}; if (s.winner) { s.titles.trade = s.winner; s.winner = null; } if (s.firstEra) s.titles.era = s.firstEra; }   // قبل الألقاب كان أول سيد تجارة ينهي اللعبة
   return s; }
 
-const api = { eraOf, sciCost, sciWhy, study, autoStudy, saving, fx, costOf, did, B, create, settle, build, canBuild, remove, sell, takeOffer, advance, eraMissing, eraNeed, ranking, why, holdNeed, autoSell, eraKeep, eraGoods, pactsOf, canWin, palaceCost, score, titleNeed, titlesOf, podium, bonus, wants, trip, seaPath, shore, rough, windLeft, send, sendWhy, autoSend, palace, later, all, nameOf, count, jobsOf, distances, tick, autoBuild, winShare, roadTo, wayTo, pack, unpack, EVENTS, eventCost, canPay, resolve, autoEvent, handover, payDebt, canBorrow, trouble, isShe, wed, wedWhy, wedCost, setRole, deed, pactSum };
+const api = { eraOf, sciCost, sciWhy, study, autoStudy, saving, fx, costOf, did, B, create, settle, build, canBuild, remove, sell, takeOffer, advance, eraMissing, eraNeed, ranking, why, holdNeed, autoSell, eraKeep, eraGoods, pactsOf, canWin, palaceCost, score, titleNeed, titlesOf, podium, bonus, wants, trip, seaPath, shore, rough, windLeft, send, sendWhy, autoSend, palace, later, all, nameOf, count, jobsOf, distances, tick, autoBuild, winShare, roadTo, wayTo, pack, unpack, EVENTS, eventCost, canPay, resolve, autoEvent, handover, payDebt, canBorrow, trouble, isShe, wed, wedWhy, wedCost, setRole, deed, pactSum, lookOf };
 if (typeof module !== 'undefined') module.exports = api; else root.Game = api;
 })(this);
