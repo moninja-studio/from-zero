@@ -33,6 +33,11 @@ const B = {
   // السفينة بقافلتين: تشيل أكثر ورحلتها السالمة تنحسب بثنتين (trust)، بس رحلتها أطول والعاصفة تغرّق نص الحمولة. الرياح لها موسم: وقتين هادي ووقت هايج
   SHIP: { load:20, trust:2, wait:30, pace:0.55, far:0.026, incense:8, farIncense:0.13, storm:0.1, rough:0.55 }, WIND: { every:60, rough:2 }, HARBOR: 14,
   DANA: { odds:0.08, gold:220 },   // الدانة: لؤلؤة نادرة تطلع بالحظ مع كل لؤلؤة، وتنباع على طول
+  // تجار يقودون القوافل. half سعر البضاعة اللي ما يبونها، sand عاصفة توقف القافلة، guardFrom ربح تجي معه الحراسة مختارة، keep ذهب يبقيه المنافس. pace الوقت، load الحمولة، pay الربح، rob احتمال السرقة، calm ما توقفه العاصفة. كل قائمة: مستوى 1 و2 و3
+  CREW: { cost:150, trips:3, half:0.5, guardFrom:180, sand:{ chance:0.2, stop:0.3 }, keep:500, who:{
+    salem:  { name:'سالم', she:false, story:'قطع الصحراء 40 مرة وما ضاعت له قافلة', up:'أسرع من غيره', down:'يشيل أقل', pace:[.75,.7,.65], load:[.75,.75,.75] },
+    munira: { name:'منيرة', she:true, story:'تعرف كل بير ماء في الطريق', up:'تشيل أكثر', down:'تتأخر', pace:[1.2,1.2,1.2], load:[4/3,1.45,1.6] },
+    turki:  { name:'تركي', she:false, story:'وقف لحاله على باب المدينة وما تراجع', up:'يحمي من الحرامية، والعاصفة ما توقفه', down:'ياخذ جزء من الربح', pay:[.9,.95,1], rob:[1/3,1/6,0], calm:true } } },
   INLAND: { pace:0.85, risk:0.5 },   // المنطقة اللي ما هي على البحر: قوافلها أسرع وأأمن
   PALACE: [700, 1300, 2200], PALACE_WIN: 2, PALACE_TRADE: 0.08, PALACE_ROOM: 6, PALACE_MOOD: 5, PALACE_GROW: 1.45, PALACE_MORE: 0.03,   // توسعة العاصمة
   START_GOLD: 260, START_POP: 6,
@@ -152,7 +157,7 @@ const blocked = c => c.land === 'mountain' || c.land === 'sea';
 const makeMap = () => GRID.land.flatMap(r => [...r].map(ch => ({ land: LAND[ch], b:null, owner:null })));
 
 const nation = () => ({ gold:B.START_GOLD, pop:B.START_POP, store:Object.fromEntries(B.GOODS.map(g => [g, g==='dates'?10:0])),
-  region:null, capital:null, room:B.START_POP, happy:55, fx:{}, lost:[], era:1, palace:0, cars:[], khans:0, ports:[], trust:{}, sci:[], lore:0, debt:0, upset:{}, cold:{}, sent:{}, heir:null, mate:null, match:null, wed:{}, feud:{}, tree:[], deeds:[], first:null, gift:false, trade:0, hunger:false,
+  region:null, capital:null, room:B.START_POP, happy:55, fx:{}, lost:[], era:1, palace:0, crew:{}, cars:[], khans:0, ports:[], trust:{}, sci:[], lore:0, debt:0, upset:{}, cold:{}, sent:{}, heir:null, mate:null, match:null, wed:{}, feud:{}, tree:[], deeds:[], first:null, gift:false, trade:0, hunger:false,
   stat:{ hunger:0, idle:0, offers:0, eraAt:0, sold:{} } });
 const all = s => ['me', ...s.rivals];
 const nameOf = (s, who) => who === 'me' ? 'أنت' : (s[who].heir || B.TYPE[s[who].type]).name;
@@ -380,27 +385,32 @@ function renewPacts(s) { for (const r of Object.keys(s.pacts)) { s.pactEnd[r] ??
 
 // القوافل: كل مدينة تطلب بضاعة، والطلب يتغير كل دقيقة ونص
 const wants = (s, region) => B.CAR.want[(Object.keys(B.REGION).indexOf(region) + Math.floor(s.t / B.CAR.every)) % B.CAR.want.length];
-function trip(s, who, to, sea) {
+// مستوى التاجر (من 0)، وأثره. مع التاجر الرحلة نفسها بأرقامه
+const crewAt = (n, k) => Math.min(2, Math.floor((n.crew[k] || 0) / B.CREW.trips)), lead = (n, k, f) => k ? B.CREW.who[k][f]?.[crewAt(n, k)] ?? 1 : 1;
+function hire(s, who, k) { const n = s[who]; if (!B.CREW.who[k] || k in n.crew || n.gold < B.CREW.cost) return false; n.gold -= B.CREW.cost; n.crew[k] = 0; return true; }
+function trip(s, who, to, sea, by = {}) {
   if (sea) { const n = s[who], S = B.SHIP, leg = seaLeg(s, who, to); if (!leg) return null; const far = leg[1].length, good = wants(s, to), time = Math.round((S.wait + far * S.pace) * fx(n, 'pace') * pactSum(s, who, 'pace', 1, (a, v) => a * v));
     return { to, good, sea:true, port:leg[0], qty:S.load, pay: Math.round((n.upset[to] ? B.HEIR.UPSET.pay : 1) * S.load * B.BASE[good] * (B.CAR.base + far * S.far) * bonus(s, who) * fx(n, 'pay') * pactSum(s, who, 'pay', 1, (a, v) => a * v)), incense: Math.round((S.incense + far * S.farIncense) * (B.REGION[n.region].incense || 1)) + pactSum(s, who, 'incense', 0, (a, v) => a + v), time, risk: Math.min(.85, (rough(s.t + Math.floor(time / 2)) ? S.rough : S.storm) * fx(n, 'risk') * (B.REGION[n.region].storm || 1)) }; }
-  const n = s[who], C = B.CAR, [a, b] = [GRID.start[n.region], GRID.start[to]], far = Math.hypot(a[0]-b[0], a[1]-b[1]), good = wants(s, to);
-  const Q = B.REGION[n.region], load = Math.round(C.load * (Q.load || 1));
-  return { to, good, qty: load, pay: Math.round((n.upset[to] ? B.HEIR.UPSET.pay : 1) * load * B.BASE[good] * (C.base + far * C.far) * bonus(s, who) * fx(n, 'pay') * pactSum(s, who, 'pay', 1, (a, v) => a * v)), incense: Math.round((C.incense + far * C.farIncense) * (Q.incense || 1)) + pactSum(s, who, 'incense', 0, (a, v) => a + v), time: Math.round((C.wait + far * C.pace) * fx(n, 'pace') * (B.REGION[n.region].coast ? 1 : B.INLAND.pace) * pactSum(s, who, 'pace', 1, (a, v) => a * v)) };
+  const n = s[who], C = B.CAR, [a, b] = [GRID.start[n.region], GRID.start[to]], far = Math.hypot(a[0]-b[0], a[1]-b[1]), want = wants(s, to), good = by.good || want, k = by.lead;
+  const Q = B.REGION[n.region], load = Math.round(C.load * (Q.load || 1) * lead(n, k, 'load'));
+  return { to, good, lead: k, extra: good !== want, rob: C.risk * fx(n, 'risk') * (Q.coast ? 1 : B.INLAND.risk) * lead(n, k, 'rob'), qty: load, pay: Math.round((n.upset[to] ? B.HEIR.UPSET.pay : 1) * (good === want ? 1 : B.CREW.half) * lead(n, k, 'pay') * load * B.BASE[good] * (C.base + far * C.far) * bonus(s, who) * fx(n, 'pay') * pactSum(s, who, 'pay', 1, (a, v) => a * v)), incense: Math.round((C.incense + far * C.farIncense) * (Q.incense || 1) * lead(n, k, 'load')) + pactSum(s, who, 'incense', 0, (a, v) => a + v), time: Math.round((C.wait + far * C.pace) * lead(n, k, 'pace') * fx(n, 'pace') * (B.REGION[n.region].coast ? 1 : B.INLAND.pace) * pactSum(s, who, 'pace', 1, (a, v) => a * v)) };
 }
-function sendWhy(s, who, to, guard, sea) {
-  const n = s[who], q = trip(s, who, to, sea);
+function sendWhy(s, who, to, guard, sea, by = {}) {
+  const n = s[who], q = trip(s, who, to, sea, by);
   if (sea) { if (n.era < 2 || !count(s, who, 'port')) return 'ابنِ ميناء أول'; if (!q) return n.ports.length ? 'البحر ما يوصل لها' : 'الميناء ناقص عمال'; if (n.cars.filter(c => c.sea).length >= n.ports.length) return 'كل السفن مسافرة. ابنِ ميناء ثاني'; if (n.cars.some(c => c.to === to)) return 'عندك رحلة رايحة لها'; return n.store[q.good] < q.qty ? `ناقصك ${B.NAMES[q.good]}` : null; }
   if (n.era < 2 || !count(s, who, 'khan')) return 'ابنِ محطة قوافل أول';
   if (n.cars.filter(c => !c.sea).length >= n.khans) return n.khans ? 'كل القوافل مسافرة. ابنِ محطة قوافل ثانية' : 'محطة القوافل ناقصها عمال';
   if (n.cars.some(c => c.to === to)) return 'عندك قافلة رايحة لها';
+  if (by.lead && !(by.lead in n.crew)) return `وظّف ${B.CREW.who[by.lead].name} أول`;
+  if (by.lead && n.cars.some(c => c.lead === by.lead)) return `${B.CREW.who[by.lead].name} ${B.CREW.who[by.lead].she ? 'مسافرة' : 'مسافر'}`;
   if (n.store[q.good] < q.qty) return `ناقصك ${B.NAMES[q.good]}`;
   if (guard && n.gold < B.CAR.guard) return 'الذهب ما يكفي للحراسة';
   return null;
 }
-function send(s, who, to, guard, sea) {
+function send(s, who, to, guard, sea, by = {}) {
   if (sea) guard = false;
-  const err = sendWhy(s, who, to, guard, sea); if (err) return err;
-  const n = s[who], q = trip(s, who, to, sea); n.store[q.good] -= q.qty; if (guard) n.gold -= B.CAR.guard;
+  const err = sendWhy(s, who, to, guard, sea, by); if (err) return err;
+  const n = s[who], q = trip(s, who, to, sea, by); n.store[q.good] -= q.qty; if (guard) n.gold -= B.CAR.guard;
   n.cars.push({ ...q, guard: !!guard, from: s.t }); n.sent[to] = s.t; return null;
 }
 function caravans(s, who) {
@@ -408,21 +418,27 @@ function caravans(s, who) {
   for (const c of n.cars) {
     const age = s.t - c.from;
     if (c.sea && age === Math.floor(c.time / 2) && rng(s) < c.risk) { c.robbed = true; c.pay = Math.round(c.pay / 2); c.incense = Math.floor(c.incense / 2); if (who === 'me') say(s, 'العاصفة غرّقت نص حمولة سفينة ' + B.REGION[c.to].name); }
-    if (!c.sea && age === Math.floor(c.time / 2) && !c.guard && rng(s) < B.CAR.risk * fx(n, 'risk') * (B.REGION[n.region].coast ? 1 : B.INLAND.risk)) { c.robbed = true; c.pay = Math.round(c.pay / 2); c.incense = Math.floor(c.incense / 2); if (who === 'me') { n.upset[c.to] = B.HEIR.UPSET.trips; say(s, `حرامية سرقوا نص قافلة ${B.REGION[c.to].name}، وزعلت لأنها بدون حراسة`); } }
-    if (age < c.time) continue;
+    if (!c.sea && age === Math.floor(c.time / 2) && !c.guard && rng(s) < (c.rob ?? B.CAR.risk * fx(n, 'risk') * (B.REGION[n.region].coast ? 1 : B.INLAND.risk))) { c.robbed = true; c.pay = Math.round(c.pay / 2); c.incense = Math.floor(c.incense / 2); if (who === 'me') { n.upset[c.to] = B.HEIR.UPSET.trips; say(s, `حرامية سرقوا نص قافلة ${B.REGION[c.to].name}، وزعلت لأنها بدون حراسة`); } }
+    if (!c.sea && age === Math.floor(c.time / 2) && !B.CREW.who[c.lead]?.calm && rng(s) < B.CREW.sand.chance) { c.late = Math.max(1, Math.round(c.time * B.CREW.sand.stop)); if (who === 'me') say(s, `عاصفة رمل وقّفت قافلة ${B.REGION[c.to].name} ${c.late} ثانية`); }
+    if (age < c.time + (c.late || 0)) continue;
     c.done = true; n.gold += c.pay - payBack(s, who, c.pay); n.trade += c.pay; n.stat.cars = (n.stat.cars || 0) + 1; n.stat.carGold = (n.stat.carGold || 0) + c.pay;
     n.store.incense = Math.min(B.CAP, n.store.incense + c.incense);
     if (who === 'me') say(s, `رجعت ${c.sea ? 'سفينة' : 'قافلة'} ${B.REGION[c.to].name}: ${c.pay} ذهب و${c.incense} بخور`);
     if (!c.robbed) n.stat[c.sea ? 'sea' : 'land'] = (n.stat[c.sea ? 'sea' : 'land'] || 0) + 1;
-    if (!c.robbed && !(who === 'me' && mend(s, n, c.to))) trust(s, who, c.to, c.sea ? B.SHIP.trust : 1);
+    if (!c.robbed && c.lead in n.crew) { const l = crewAt(n, c.lead); n.crew[c.lead]++; if (who === 'me' && crewAt(n, c.lead) > l) { const q = B.CREW.who[c.lead]; say(s, `${q.name} ${q.she ? 'صارت' : 'صار'} أقوى: مستوى ${l + 2}`); } }
+    if (!c.robbed && !c.extra && !(who === 'me' && mend(s, n, c.to))) trust(s, who, c.to, c.sea ? B.SHIP.trust : 1);
   }
   n.cars = n.cars.filter(c => !c.done);
 }
 // أفضل رحلة تقدر عليها، والمدينة اللي عهدها فاضي أغلى
+// وش تسوى الرحلة لكل ثانية: ربحها وبخورها ناقص سعر البضاعة، وخطر السرقة والعاصفة والحراسة
+function tripWorth(s, who, q, guard) { const n = s[who], C = B.CREW, rob = q.sea ? q.risk : guard ? 0 : q.rob, time = q.time * (q.sea || C.who[q.lead]?.calm ? 1 : 1 + C.sand.chance * C.sand.stop), gain = q.pay + q.incense * B.BASE.incense * .5; return (gain * (1 - rob * .5) - q.qty * B.BASE[q.good] * .5 - (guard ? B.CAR.guard : 0)) / time * (s.pacts[q.to] || q.extra ? 1 : (B.PACT_LOVE + (n.trust[q.to] || 0) * .5 + (q.sea ? .7 : 0)) * (1 - rob * .5)) * (n.eye === q.to && !s.pacts[q.to] ? 2 : 1); }
 function autoSend(s, who) {
-  const worth = q => q.pay * (1 - (q.risk || 0) * .5) / q.time * (s.pacts[q.to] ? 1 : B.PACT_LOVE + (s[who].trust[q.to] || 0) * .5 + (q.sea ? .7 : 0)) * (s[who].eye === q.to && !s.pacts[q.to] ? 2 : 1);
-  const best = Object.keys(B.REGION).filter(r => r !== s[who].region).flatMap(r => [false, true].filter(sea => !sendWhy(s, who, r, false, sea)).map(sea => trip(s, who, r, sea))).filter(q => !(q.risk > .3 && s[who].type !== 'racer') && s[who].store[q.good] - q.qty >= eraKeep(s, who, q.good)).sort((a, b) => worth(b) - worth(a))[0];
-  if (best) send(s, who, best.to, s[who].gold > 300 && s[who].type !== 'racer', best.sea);
+  const n = s[who], bold = n.type === 'racer', W = Object.keys(B.CREW.who), hireAt = B.CREW.cost + B.CREW.keep, canHire = n.gold >= hireAt && !saving(s, who), leads = [undefined, ...W.filter(k => k in n.crew ? !n.cars.some(c => c.lead === k) : canHire)];
+  const why = (r, sea, by) => { const k = by.lead, fresh = k && !(k in n.crew); if (fresh) n.crew[k] = 0; const e = sendWhy(s, who, r, false, sea, by), q = e ? null : trip(s, who, r, sea, by); if (fresh) delete n.crew[k]; return q && { ...q, fresh }; };
+  const look = goods => Object.keys(B.REGION).filter(r => r !== n.region).flatMap(r => [why(r, true, {}), ...goods.flatMap(good => leads.map(k => why(r, false, { good, lead:k })))]).filter(q => q && !(q.risk > .3 && !bold) && n.store[q.good] - q.qty >= eraKeep(s, who, q.good)).map(q => { const g = !q.sea && !bold && n.gold - (q.fresh ? B.CREW.cost : 0) > 300 && tripWorth(s, who, q, true) > tripWorth(s, who, q, false); return { ...q, g, v:tripWorth(s, who, q, g) }; }).sort((a, b) => b.v - a.v)[0];
+  const best = look([undefined]) || (who === 'me' && look(B.CAR.want)); if (!best) return;   // المطلوب أول، واللاعب الآلي بس يرسل غيره بنص السعر: لو أرسلها المنافسين يصير العادي أصعب
+  if (best.fresh) hire(s, who, best.lead); send(s, who, best.to, best.g, best.sea, best.sea ? {} : { good:best.good, lead:best.lead });
 }
 function palace(s, who) {
   const n = s[who], cost = palaceCost(n); if (n.era < 2 || n.gold < cost) return false;
@@ -670,7 +686,7 @@ function unpack(text) { const s = JSON.parse(text.replaceAll('"ai"', '"r1"')), m
   s.pacts ??= {}; s.rivals ??= ['r1']; s.level ??= 'normal'; for (const [i, b, o] of s.map) { m[i].b = b; m[i].owner = o; } s.map = m;
   for (const w of all(s)) { const n = s[w]; if (w !== 'me') n.type ??= 'trader'; n.stat ??= { hunger:0, idle:0, offers:0, eraAt:0, sold:{} }; if (n.room === undefined) { n.room = B.START_POP + 4 * m.filter(c => c.owner === w && c.b === 'house').length; n.happy = 55; n.fx = {}; n.lost = []; } }   // لعبة محفوظة من المرحلة 1
   for (const g of B.GOODS) { s.price[g] ??= 1; for (const w of all(s)) s[w].store[g] ??= 0; }   // قبل المرحلة 4
-  for (const w of all(s)) { const n = s[w]; n.palace ??= 0; n.trust ??= {}; n.cars ??= []; n.khans ??= 0; n.ports ??= []; n.sci ??= []; n.lore ??= 0; n.debt ??= 0; n.upset ??= {}; n.cold ??= {}; n.sent ??= {}; n.heir ??= null; n.wed ??= {}; n.feud ??= {}; n.deeds ??= []; n.mate ??= null; n.first ??= null; n.pop = Math.round(n.pop); n.room = Math.round(n.room); for (const g in n.store) n.store[g] = Math.max(0, n.store[g]); n.lost = (n.lost || []).filter(i => m[i].land !== 'sea'); }   // آخر سطر: (والرمل على خانة صارت بحر ينشال) يصلّح كسور السكان والمخزون السالب في الحفظ القديم
+  for (const w of all(s)) { const n = s[w]; n.palace ??= 0; n.trust ??= {}; n.crew ??= {}; n.cars ??= []; n.khans ??= 0; n.ports ??= []; n.sci ??= []; n.lore ??= 0; n.debt ??= 0; n.upset ??= {}; n.cold ??= {}; n.sent ??= {}; n.heir ??= null; n.wed ??= {}; n.feud ??= {}; n.deeds ??= []; n.mate ??= null; n.first ??= null; n.pop = Math.round(n.pop); n.room = Math.round(n.room); for (const g in n.store) n.store[g] = Math.max(0, n.store[g]); n.lost = (n.lost || []).filter(i => m[i].land !== 'sea'); }   // آخر سطر: (والرمل على خانة صارت بحر ينشال) يصلّح كسور السكان والمخزون السالب في الحفظ القديم
   s.firstEra3 ??= null;
   s.pactEnd ??= {}; for (const r in s.pacts) if (s.pacts[r] === 'me') s.me.sent[r] ??= s.t;   // عهد من قبل التحديث: ما نعرف رحلاته، فما نحسبه مهمل
   s.me.step ??= B.STEPS.length;   // لعبة من قبل المهام: ما نرجّعه للبداية
@@ -679,6 +695,6 @@ function unpack(text) { const s = JSON.parse(text.replaceAll('"ai"', '"r1"')), m
   if (!s.titles) { s.titles = {}; if (s.winner) { s.titles.trade = s.winner; s.winner = null; } if (s.firstEra) s.titles.era = s.firstEra; }   // قبل الألقاب كان أول سيد تجارة ينهي اللعبة
   return s; }
 
-const api = { offerPay, rivalMove, MOVES, stepOf, steps, eraOf, sciCost, sciWhy, study, autoStudy, saving, fx, costOf, did, B, create, settle, build, canBuild, remove, sell, takeOffer, advance, eraMissing, eraNeed, ranking, why, holdNeed, autoSell, eraKeep, eraGoods, pactsOf, canWin, palaceCost, score, titleNeed, titlesOf, podium, bonus, wants, trip, seaPath, shore, rough, windLeft, send, sendWhy, autoSend, palace, later, all, nameOf, count, jobsOf, distances, tick, autoBuild, winShare, roadTo, wayTo, pack, unpack, EVENTS, eventCost, canPay, resolve, autoEvent, handover, payDebt, canBorrow, trouble, isShe, wed, wedWhy, wedCost, setRole, deed, pactSum, lookOf };
+const api = { hire, crewAt, tripWorth, offerPay, rivalMove, MOVES, stepOf, steps, eraOf, sciCost, sciWhy, study, autoStudy, saving, fx, costOf, did, B, create, settle, build, canBuild, remove, sell, takeOffer, advance, eraMissing, eraNeed, ranking, why, holdNeed, autoSell, eraKeep, eraGoods, pactsOf, canWin, palaceCost, score, titleNeed, titlesOf, podium, bonus, wants, trip, seaPath, shore, rough, windLeft, send, sendWhy, autoSend, palace, later, all, nameOf, count, jobsOf, distances, tick, autoBuild, winShare, roadTo, wayTo, pack, unpack, EVENTS, eventCost, canPay, resolve, autoEvent, handover, payDebt, canBorrow, trouble, isShe, wed, wedWhy, wedCost, setRole, deed, pactSum, lookOf };
 if (typeof module !== 'undefined') module.exports = api; else root.Game = api;
 })(this);
