@@ -4,7 +4,7 @@
 const SND = (() => {
   const Ctx = window.AudioContext || window.webkitAudioContext, KEY = 'fromzero-sound', MAX = 10, now = () => performance.now();
   const safe = f => (...a) => { try { return f(...a); } catch {} };
-  const BUILT = { road:'road', farm:'soil', pasture:'soil', pit:'soil', house:'clay', kiln:'clay', well:'well' }, BAD = ['drought','storm','locust','sick'], VARY = { road:3, sale:3 };   // غيرها خشب
+  const BUILT = { road:'road', farm:'soil', pasture:'soil', pit:'soil', house:'clay', kiln:'clay', well:'well' }, BAD = ['drought','storm','locust','sick','thief','fire','flood'], VARY = { road:3, sale:3 };   // غيرها خشب
   let on = true; try { on = localStorage.getItem(KEY) !== '0'; } catch {}
   let x = null, master, duckG, musicG, wokeAt = 0, lastAny = -1e9, played = false;
   const buf = {}, busy = {}, last = {}, turn = {}, voices = [], heard = [];
