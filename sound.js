@@ -59,7 +59,7 @@ const SND = (() => {
 
   // ---- الأحداث: نقارن الحالة بآخر مرة ----
   let was = null, grown = false; const ran = new Map();   // ورش اشتغلت
-  function look(s, paused, speed) { const n = s.me; return { s, t:s.t, cap:!!n.capital, pop:n.pop, trade:n.trade, cars:n.cars.length, back:n.stat.cars || 0, robbed:n.cars.filter(c => c.robbed).length, offers:n.stat.offers, offer:!!s.offer, event:s.event?.id, palace:n.palace, first:s.firstEra, first3:s.firstEra3, winner:s.winner, hunger:n.hunger, paused, speed,
+  function look(s, paused, speed) { const n = s.me; return { s, t:s.t, cap:!!n.capital, pop:n.pop, trade:n.trade, cars:n.cars.length, back:n.stat.cars || 0, robbed:n.cars.filter(c => c.robbed).length, offers:n.stat.offers, offer:!!s.offer, event:s.event?.id, palace:n.palace, first:s.firstEra, first3:s.firstEra3, first4:s.firstEra4, winner:s.winner, hunger:n.hunger, paused, speed,
     ready: !!n.capital && n.era < Game.B.ERAS && !Game.eraMissing(s, 'me').length, danger: !!n.capital && Object.keys(s.hold).some(w => w !== 'me' && s.hold[w] > 15) }; }
   function shops(s, quietly) { // ورشة وصلت واشتغلت لأول مرة، أو رجعت بعد قطع
     const d = Game.distances(s, 'me'), st = s.me.state || {}; let hit = false;
@@ -77,7 +77,7 @@ const SND = (() => {
       if (b.back > a.back) play('back'); else if (b.robbed > a.robbed) play('robbed'); else if (b.cars > a.cars) play('go');
       if (b.offers > a.offers) play('deal'); else if (b.offer && !a.offer) play('offer');
       if (b.palace > a.palace) play('palace');
-      if ((b.first && !a.first && b.first !== 'me' || b.first3 && !a.first3 && b.first3 !== 'me')) play('rival');
+      if ((b.first && !a.first && b.first !== 'me' || b.first3 && !a.first3 && b.first3 !== 'me' || b.first4 && !a.first4 && b.first4 !== 'me')) play('rival');
       if (b.danger && !a.danger) play('danger');
       if (b.hunger && !a.hunger) play('hunger');
       if (b.ready && !a.ready) play('ready');

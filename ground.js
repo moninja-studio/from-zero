@@ -69,12 +69,13 @@ void main(){
   wc=mix(wc,vec3(.95,.97,.92),clamp(fm*.62*sea,0.,1.));wc=mix(wc,vec3(.94,.96,.90),smoothstep(-1.3,-.1,co)*.55*(.4+.6*n2)*mix(.4,1.,sea));
   wc*=1.-shd*.5;col=mix(wc,g,dryk);}
  // ---- العصور: الممالك مغبّر ودافي، والقوافل صافي. الموجة تكشف العصر الجديد
- float far=smoothstep(wave-30.,wave+30.,distance(m,cap)),dust=era==1.?1.:0.,lush=era>2.5?1.:0.;if(cine>.5){if(era>2.5)lush=1.-far;else dust=far;}
+ float far=smoothstep(wave-30.,wave+30.,distance(m,cap)),dust=era==1.?1.:0.,lush=era>2.5?1.:0.;if(cine>.5&&era<3.5){if(era>2.5)lush=1.-far;else dust=far;}
  if(lush>0.){                                                 // العلوم: خضرة حول العاصمة، ورمل أفتح، وألوان أغنى
   float v=smoothstep(.34,.60,fb(m*.030+7.)+(n2-.5)*.22*near)*smoothstep(330.,70.,distance(m,cap)+(n1-.5)*70.)*smoothstep(1.,7.,co)*(1.-br)*lush;
   vec3 gr=mix(vec3(.46,.60,.25),vec3(.36,.52,.20),n1)*(1.+tx(grass,m,70.)*1.1*near)*(1.-shd*.3);col=mix(col,gr,v*.82);
   float y0=dot(col,vec3(.35,.5,.15));col=mix(col,mix(vec3(y0),col,1.14)*vec3(1.015,1.02,1.03)+vec3(.012,.014,.02),lush);
   float lit=smoothstep(3.2,6.,hp)*T.g;col=mix(col,vec3(.93,.88,.78)*(1.+tx(pave,m,74.)*.7*near),lit*lush*.75);}   // طرق رخام
+ if(T.a>.02&&T.g>.02){float hs=smoothstep(2.0,3.6,hp)*T.a;vec3 as=vec3(.255,.262,.285)*(1.+tx(rock,m,48.)*.5*near);col=mix(col,as,hs*.94);}   // عصر القطارات: زفت غامق بين رصيفين
  float gy=dot(col,vec3(.35,.5,.15));col=mix(col,mix(vec3(gy),col,.72)*vec3(1.05,.99,.90)+vec3(.035,.022,.0),dust*.75);
  // ---- ظل غيوم يمشي
  float cl=smoothstep(.50,.78,fb(m*.0021+vec2(t*.0042,t*.0018)));col*=1.-cl*.17*vec3(1.,.9,.72);
@@ -123,9 +124,9 @@ void main(){
       const X = (c.x+.5)*C, Y = (c.y+.5)*C, r = c.kind === 'cap' ? 104 : c.kind === 'road' ? 44 : 46, x0 = Math.max(0, Math.floor((X-r)/Q)), x1 = Math.min(RW-1, Math.ceil((X+r)/Q)), y0 = Math.max(0, Math.floor((Y-r)/Q)), y1 = Math.min(RH-1, Math.ceil((Y+r)/Q));
       if (c.kind !== 'road') { const rx = c.kind === 'cap' ? 92 : 38, ry = c.kind === 'cap' ? 62 : 27, oy = c.kind === 'cap' ? 6 : 4, a = c.kind === 'farm' ? .35 : 1; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const d = Math.hypot(((x+.5)*Q-X)/rx, ((y+.5)*Q-Y-oy)/ry), v = Math.max(0, Math.min(1, (1.12-d)/.62))*a*255, i = (y*RW+x)*4+2; if (v > field[i]) field[i] = v; } continue; }
       // نصف عرض الطريق 6.2، والقيمة .5 على الحافة بالضبط
-      const hw = c.paved ? 6.6 : 6.0, ch = c.paved ? 1 : 0;
+      const rich = c.rich ? 255 : 0, hw = c.paved ? 6.6 : 6.0, ch = c.paved ? 1 : 0;
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const a = (x+.5)*Q - X, b = (y+.5)*Q - Y; let d = c.dirs.length ? 99 : Math.hypot(a, b); for (const [dx, dy, l] of c.dirs) d = smin(d, seg(a, b, dx*C*l, dy*C*l), 5);
-        const v = Math.max(0, Math.min(255, (.5 + (hw - d)/30)*255)), i = (y*RW+x)*4; if (v > field[i+ch]) field[i+ch] = v; const w = Math.max(0, Math.min(1, (17-d)/11))*150; if (w > field[i+2]) field[i+2] = w; }
+        const v = Math.max(0, Math.min(255, (.5 + (hw - d)/30)*255)), i = (y*RW+x)*4; if (v > field[i+ch]) field[i+ch] = v; if (rich && v > 90) field[i+3] = 255; const w = Math.max(0, Math.min(1, (17-d)/11))*150; if (w > field[i+2]) field[i+2] = w; }
     }
     gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, texR); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, RW, RH, gl.RGBA, gl.UNSIGNED_BYTE, field);
   };
