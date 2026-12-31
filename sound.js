@@ -91,7 +91,7 @@ const SND = (() => {
   });
 
   // ---- الصحيان والنوم والزر ----
-  const wake = safe(() => { if (!on || !Ctx || document.hidden || document.body.classList.contains('intro')) return;   /* الانترو له صوته */ if (!x) { create(); wokeAt = now(); if (scene !== null) setScene(scene); } if (x.state !== 'running') { wokeAt = now(); x.resume()?.catch?.(() => {}); } });
+  const wake = safe(skip => { if (!on || !Ctx || document.hidden || skip !== true && document.body.classList.contains('intro')) return;   /* الانترو له صوته */ if (!x) { create(); wokeAt = now(); if (scene !== null) setScene(scene); } if (x.state !== 'running') { wokeAt = now(); x.resume()?.catch?.(() => {}); } });
   const sleep = safe(() => { if (x) x.suspend()?.catch?.(() => {}); });
   for (const e of ['pointerup','touchend','click','keydown']) addEventListener(e, wake, { capture:true, passive:true });      // تبقى دايم: آيفون يوقف الصوت بعد مكالمة وما يرجع إلا بلمسة
   document.addEventListener('visibilitychange', () => document.hidden ? sleep() : x && wake()); addEventListener('pagehide', sleep);
@@ -99,5 +99,5 @@ const SND = (() => {
   const btn = document.getElementById('snd'), paint = () => { btn.classList.toggle('off', !on); btn.setAttribute('aria-pressed', on); btn.setAttribute('aria-label', on ? 'الصوت شغّال، اضغط للكتم' : 'الصوت مكتوم، اضغط للتشغيل'); };
   if (!Ctx) btn.hidden = true; paint();
   btn.addEventListener('click', safe(() => { on = !on; paint(); try { localStorage.setItem(KEY, on ? '1' : '0'); } catch {} if (on) { wake(); master.gain.setTargetAtTime(1, x.currentTime, .03); } else if (x) { played = true; master.gain.setTargetAtTime(0, x.currentTime, .03); setTimeout(() => { if (!on) sleep(); }, 250); } }));
-  return { play, stop, built, refuse, watch, heard, state: () => ({ on, ctx:x?.state, scene, music:lane.music.n, playing:!!lane.music.src, voices:voices.length, loaded:Object.keys(buf).length }) };
+  return { wake, play, stop, built, refuse, watch, heard, state: () => ({ on, ctx:x?.state, scene, music:lane.music.n, playing:!!lane.music.src, voices:voices.length, loaded:Object.keys(buf).length }) };
 })();

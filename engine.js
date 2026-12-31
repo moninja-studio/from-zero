@@ -4,7 +4,7 @@ const GRID = typeof module !== 'undefined' ? require('./grid.js') : globalThis.G
 const B = {
   W: GRID.W, H: GRID.H,
   GOODS: ['dates','wool','clay','syrup','sadu','pottery','incense','perfume','pearl','glass','paper'], OLD: 6,   // أول 6 بضائع من العصر الأول
-  NAMES: { dates:'تمر', wool:'صوف', clay:'طين', syrup:'دبس', sadu:'سجاد', pottery:'فخار', incense:'بخور', perfume:'عطر', pearl:'لؤلؤ', glass:'زجاج', paper:'ورق' },
+  NAMES: { lore:'علم', dates:'تمر', wool:'صوف', clay:'طين', syrup:'دبس', sadu:'سجاد', pottery:'فخار', incense:'بخور', perfume:'عطر', pearl:'لؤلؤ', glass:'زجاج', paper:'ورق' },
   BASE: { dates:2, wool:3, clay:2, syrup:9, sadu:13, pottery:8, incense:12, perfume:30, pearl:42, glass:58, paper:34 },
   CAP: 40, AUTO_LOT: 3, AUTO_PRICE: 0.7, HOLD_LOSS: 2,   // HOLD_LOSS: كم ينزل عدّاد الفوز كل ثانية إذا راحت الصدارة
   BUILD: {
@@ -442,14 +442,14 @@ function produce(s, who) {
     if (q <= 0.001) { n.state[i] = 'input'; continue; }
     free -= def.workers;
     if (def.out === 'pearl' && Math.floor(n.store.pearl + q) > Math.floor(n.store.pearl) && rng(s) < B.DANA.odds) { const v = Math.round(B.DANA.gold * bonus(s, who)); n.gold += v; n.trade += v; n.stat.dana = (n.stat.dana || 0) + 1; n.stat.danaAt = i; if (who === 'me') say(s, `الغواصين لقوا لؤلؤة كبيرة نادرة! +${v} ذهب`); }
-    if (def.out === 'lore') n.lore += q; else n.store[def.out] += q; if (def.in) n.store[def.in] -= q * def.need;
+    if (def.out === 'lore') n.lore += q; else n.store[def.out] += q; if (def.in) n.store[def.in] = Math.max(0, n.store[def.in] - q * def.need);
   }
   const food = meal;
   const lack = (food - n.store.dates) * B.IMPORT; n.buys = n.era > 2 && lack > 0 && n.gold >= lack ? lack : 0; if (n.buys) { n.gold -= lack; n.store.dates = food; }
   n.hunger = n.store.dates < food; if (n.hunger) n.stat.hunger++; if (Object.values(n.state).includes('workers')) n.stat.idle++;
   n.store.dates = Math.max(0, n.store.dates - food);
   let mood = B.MOOD_BASE + fx(n, 'mood', 0) - (n.hunger ? B.MOOD_HUNGER : 0) + (n.fx.party > s.t ? 20 : 0) + Math.min(3, n.palace) * B.PALACE_MOOD;
-  for (const [g, v] of Object.entries(B.WANT)) if (n.store[g] >= 1) { mood += v; n.store[g] -= n.pop * B.WANT_USE; }
+  for (const [g, v] of Object.entries(B.WANT)) if (n.store[g] >= 1) { mood += v; n.store[g] = Math.max(0, n.store[g] - n.pop * B.WANT_USE); }
   mood = Math.max(0, Math.min(100, mood)); n.happy = Math.max(0, Math.min(100, n.happy + Math.sign(mood - n.happy) * Math.min(B.MOOD_SPEED, Math.abs(mood - n.happy))));
   if (s.t % Math.round(B.GROW_EVERY * fx(n, 'grow')) === 0) { if (n.pop < n.room && n.happy >= B.GROW_MIN) n.pop++; else if (n.happy < B.LEAVE_AT && n.pop > 4) n.pop--; }
 }
@@ -502,9 +502,9 @@ function autoBuild(s, who, type = B.TYPE[s[who].type]) {
 const roadsOf = (s, who) => { const [X, Y] = s[who].capital; return [...own(s, who)].sort((a, b) => a - b).flatMap(i => s.map[i].b === 'road' && Math.abs(i%B.W - X) + Math.abs(Math.floor(i/B.W) - Y) > 1 ? [i] : []); };
 const EVENTS = {
   drought: { name:'جفاف', text:'المطر انقطع. النخل بينتج الثلث لمدة دقيقة، والقريب من بئر يتحمل أكثر.', yes:'جب موية', no:'نصبر', cost:90, bad:(s, n) => { n.fx.drought = s.t + 60 * fx(n, 'crisis'); } },
-  storm:   { name:'عاصفة رملية', text:'الرمل بيغطي بعض طرقك، والمباني اللي عليها بتوقف.', yes:'احمِ الطرق', no:'أصلحها بنفسي', cost:60, ok:(s, who) => roadsOf(s, who).length >= 6, bad:(s, n, who) => { const r = roadsOf(s, who); n.lost = []; for (let k = 0; k < Math.ceil(3 * fx(n, 'crisis')) && r.length; k++) { const i = r.splice(Math.floor(rng(s) * r.length), 1)[0]; put(s, i, null); n.lost.push(i); } } },
+  storm:   { name:'عاصفة رملية', text:'الرمل بيغطي بعض طرقك، والمباني اللي عليها بتوقف.', yes:'احمِ الطرق', no:'أصلحها بنفسي', cost:60, ok:(s, who) => roadsOf(s, who).length >= 6, bad:(s, n, who) => { const r = roadsOf(s, who); n.lost = n.lost.filter(i => !s.map[i].b); for (let k = 0; k < Math.ceil(3 * fx(n, 'crisis')) && r.length; k++) { const i = r.splice(Math.floor(rng(s) * r.length), 1)[0]; put(s, i, null); n.lost.push(i); } } },
   locust:  { name:'جراد', text:'الجراد وصل لمخزن التمر، وبياكل ثلثينه.', yes:'اطردوه بالدخان', no:'نخليه', cost:50, ok:(s, who) => s[who].store.dates > 12, bad:(s, n) => { n.store.dates *= 1 - 2 / 3 * fx(n, 'crisis'); } },
-  sick:    { name:'مرض', text:'المرض انتشر بين الناس، وبتخسر 4 من السكان.', yes:'جب أطباء', no:'يعدّي لحاله', cost:100, ok:(s, who) => s[who].pop >= 12, bad:(s, n) => { n.pop -= 4 * fx(n, 'crisis'); n.happy -= 10 * fx(n, 'crisis'); } },
+  sick:    { name:'مرض', text:'المرض انتشر بين الناس، وبتخسر 4 من السكان.', yes:'جب أطباء', no:'يعدّي لحاله', cost:100, ok:(s, who) => s[who].pop >= 12, bad:(s, n) => { n.pop -= Math.round(4 * fx(n, 'crisis')); n.happy -= 10 * fx(n, 'crisis'); } },
   guests:  { name:'ضيوف', text:'قافلة تعبانة تطلب 10 تمر. إكرامهم يرفع رضا الناس.', yes:'أكرمهم', no:'اعتذر لهم', give:['dates', 10], good:(s, n) => { n.happy = Math.min(100, n.happy + 18); }, bad:(s, n) => { n.happy -= 8; } },
   wedding: { name:'عرس كبير', text:'أهل المدينة يبون 6 دبس لعرس. الفرح يرفع الرضا دقيقة ونص.', yes:'على حسابي', no:'ما أقدر', give:['syrup', 6], ok:(s, who) => count(s, who, 'press') > 0, good:(s, n) => { n.fx.party = s.t + 90; }, bad:(s, n) => { n.happy -= 6; } },
   master:  { name:'صانع مشهور', text:'صانع ماهر يعرض يدرّب ورشك: إنتاجها يزيد الثلث لمدة دقيقة ونص.', yes:'وظّفه', no:'مو الحين', cost:120, ok:(s, who) => count(s, who, 'press') + count(s, who, 'loom') + count(s, who, 'kiln') > 0, good:(s, n) => { n.fx.master = s.t + 90; } },
@@ -624,7 +624,8 @@ function unpack(text) { const s = JSON.parse(text.replaceAll('"ai"', '"r1"')), m
   s.pacts ??= {}; s.rivals ??= ['r1']; s.level ??= 'normal'; for (const [i, b, o] of s.map) { m[i].b = b; m[i].owner = o; } s.map = m;
   for (const w of all(s)) { const n = s[w]; if (w !== 'me') n.type ??= 'trader'; n.stat ??= { hunger:0, idle:0, offers:0, eraAt:0, sold:{} }; if (n.room === undefined) { n.room = B.START_POP + 4 * m.filter(c => c.owner === w && c.b === 'house').length; n.happy = 55; n.fx = {}; n.lost = []; } }   // لعبة محفوظة من المرحلة 1
   for (const g of B.GOODS) { s.price[g] ??= 1; for (const w of all(s)) s[w].store[g] ??= 0; }   // قبل المرحلة 4
-  for (const w of all(s)) { const n = s[w]; n.palace ??= 0; n.trust ??= {}; n.cars ??= []; n.khans ??= 0; n.ports ??= []; n.sci ??= []; n.lore ??= 0; n.debt ??= 0; n.upset ??= {}; n.cold ??= {}; n.sent ??= {}; n.heir ??= null; n.wed ??= {}; n.feud ??= {}; n.deeds ??= []; n.mate ??= null; n.first ??= null; } s.firstEra3 ??= null;
+  for (const w of all(s)) { const n = s[w]; n.palace ??= 0; n.trust ??= {}; n.cars ??= []; n.khans ??= 0; n.ports ??= []; n.sci ??= []; n.lore ??= 0; n.debt ??= 0; n.upset ??= {}; n.cold ??= {}; n.sent ??= {}; n.heir ??= null; n.wed ??= {}; n.feud ??= {}; n.deeds ??= []; n.mate ??= null; n.first ??= null; n.pop = Math.round(n.pop); n.room = Math.round(n.room); for (const g in n.store) n.store[g] = Math.max(0, n.store[g]); }   // آخر سطر: يصلّح كسور السكان والمخزون السالب في الحفظ القديم
+  s.firstEra3 ??= null;
   s.pactEnd ??= {}; for (const r in s.pacts) if (s.pacts[r] === 'me') s.me.sent[r] ??= s.t;   // عهد من قبل التحديث: ما نعرف رحلاته، فما نحسبه مهمل
   const me = s.me, h = me.heir; if (!me.tree) { me.tree = []; if (h?.gen > 2) me.tree.push({ type:me.type, name:B.TYPE[me.type]?.name, she:!!B.TYPE[me.type]?.she, era:1 }); if (h) me.tree.push({ ...h.prev, era:h.gen - 1, woe:h.woe }); }   // قبل شجرة العائلة
   if (me.era > 1 && !me.match && !me.mate) me.match = suitors(s);
