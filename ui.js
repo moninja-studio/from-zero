@@ -308,7 +308,7 @@ function ui() { icons(); watchPacts(); watchDana(); watchMove(); watchStep(); SN
 watchLord(); whatCard();
 }
 // تجهيز القافلة: البضاعة والتاجر والحراسة، والربح والوقت والخطر قدامك قبل ما ترسل
-let prep = null; const crewFace = k => HEADS[{ salem:'heir2', munira:'heiress1', turki:'heir1' }[k]];   // وجوه موجودة في اللعبة
+let prep = null; const crewFace = k => HEADS[k];
 const backIn = c => Math.max(0, c.from + c.time + (c.late || 0) - s.t), gone = (c, now) => { const a = now - c.from, m = Math.floor(c.time / 2); return Math.min(1, (c.late && a > m ? Math.max(m, a - c.late) : a) / c.time); };   // العاصفة توقفها في نص الطريق
 function prepPanel(n) { const { r, lead } = prep, W = B.CREW.who, want = G.wants(s, r), good = prep.good || want, by = { good, lead }, q = G.trip(s, 'me', r, false, by), hired = !lead || lead in n.crew, err = hired ? G.sendWhy(s, 'me', r, guard, false, by) : null, risk = guard ? 0 : Math.round(q.rob*100), w = W[lead], cost = guard ? B.CAR.guard : 0;
   const face = k => { const out = n.cars.some(c => c.lead === k), own = k in n.crew; return `<button data-lead="${k}" class="${lead === k ? 'on' : ''}${own ? '' : ' new'}" aria-pressed="${lead === k}"><img src="${crewFace(k)}" alt="">${W[k].name}<small>${out ? (W[k].she ? 'مسافرة' : 'مسافر') : own ? 'مستوى ' + (G.crewAt(n, k) + 1) : B.CREW.cost + ' ذهب'}</small></button>`; };
@@ -354,7 +354,7 @@ function restart() { s = G.create(Date.now(), 4, level); tool = null; picked = n
 // اختيار المنطقة: بطاقة لكل منطقة تنسحب يمين ويسار، والخريطة تطير معها
 // وجوه الشخصيات، وشاشة البداية خطوتين: مين أنت، ثم وين
 const FACES = { trader:'look/m/face_trader.webp', builder:'look/m/face_builder.webp', racer:'look/m/face_racer.webp', careful:'look/m/face_careful.webp', kind:'look/m/face_kind.webp' };
-const HEADS = { trader:'look/m/head_trader.webp', builder:'look/m/head_builder.webp', racer:'look/m/head_racer.webp', careful:'look/m/head_careful.webp', kind:'look/m/head_kind.webp', heir:'look/m/head_heir.webp', heiress:'look/m/head_heiress.webp', heir1:'look/m/head_heir1.webp', heir2:'look/m/head_heir2.webp', heiress1:'look/m/head_heiress1.webp', heiress2:'look/m/head_heiress2.webp' };
+const HEADS = { salem:'look/m/head_salem.webp', munira:'look/m/head_munira.webp', turki:'look/m/head_turki.webp', trader:'look/m/head_trader.webp', builder:'look/m/head_builder.webp', racer:'look/m/head_racer.webp', careful:'look/m/head_careful.webp', kind:'look/m/head_kind.webp', heir:'look/m/head_heir.webp', heiress:'look/m/head_heiress.webp', heir1:'look/m/head_heir1.webp', heir2:'look/m/head_heir2.webp', heiress1:'look/m/head_heiress1.webp', heiress2:'look/m/head_heiress2.webp' };
 const headOf = q => HEADS[q.type || (q.she ? 'heiress' : 'heir') + (G.lookOf(q) || '')], about = w => { const h = s[w].heir; return h ? `${h.she ? 'وريثة' : 'وريث'} ${h.prev.name}، ${h.traits.map(t => B.HEIR.TRAIT[t.k][t.lv === 'bad' ? 'down' : 'up']).join('، ')}` : B.TYPE[s[w].type].about; }, face = w => { const q = headOf(s[w].heir || s[w]); return s[w].type ? `<img class="face" src="${q}" alt="">` : ''; };
 // ---- العائلة الحاكمة: شاشة التسليم، وسطر الحاكم في قسم العاصمة ----
 const TICO = { sell:'gold', build:'build', mood:'mood' }, WICO = { debt:'gold', cold:'cold', upset:'sad' };
