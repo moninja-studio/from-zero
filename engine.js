@@ -36,6 +36,8 @@ const B = {
   INLAND: { pace:0.85, risk:0.5 },   // المنطقة اللي ما هي على البحر: قوافلها أسرع وأأمن
   PALACE: [700, 1300, 2200], PALACE_WIN: 2, PALACE_TRADE: 0.08, PALACE_ROOM: 6, PALACE_MOOD: 5, PALACE_GROW: 1.45, PALACE_MORE: 0.03,   // توسعة العاصمة
   START_GOLD: 260, START_POP: 6,
+  // مهام أول الدولة بالترتيب، وكل وحدة هديتها ذهب. ساكنين: كم ساكن للمهمة السابعة
+  STEPS: [['farm', 15], ['raw', 15], ['sell', 20], ['house', 20], ['work', 30], ['craft', 40], ['people', 40], ['second', 80]], STEP_POP: 12,
   FOOD_KEEP: 8,                // المعصرة ومعمل الورق ما يلمسون آخر 8 تمر، حق الناس
   FOOD_PER_POP: 0.02,          // تمر بالثانية لكل ساكن
   IMPORT: 2,                   // من عصر العلوم: إذا قلّ التمر المدينة تشتري أكلها، وهذا سعر الوحدة بالذهب
@@ -181,6 +183,7 @@ function settle(s, who, region, type) {
   put(s, p[1]*B.W+p[0], 'capital', who); s[who].capital = p; s[who].region = region;
   if (type) s[who].type = type; s[who].gold = Math.round(s[who].gold * fx(s[who], 'gold'));
   if (who === 'me') {
+    s.me.step = 0;
     const rest = Object.keys(GRID.start).filter(k => k !== region), types = Object.keys(B.TYPE).filter(k => k !== type), take = l => l.splice(Math.floor(rng(s) * l.length), 1)[0];
     for (const r of s.rivals) { settle(s, r, take(rest), take(types)); }
   }
@@ -550,11 +553,16 @@ function autoSell(s, who) {
   }
 }
 
+// مهام أول الدولة: وحدة كل مرة، واللي سويتها قبل دورها تنحسب لك وتاخذ هديتها
+const RAWS = ['pasture', 'pit'], WORKS = ['press', 'loom', 'kiln'], CRAFTS = ['syrup', 'sadu', 'pottery'];
+const STEP = { farm:(s, n) => count(s, 'me', 'farm'), raw:s => RAWS.some(b => count(s, 'me', b)), sell:(s, n) => n.trade > 0, house:s => count(s, 'me', 'house'), work:s => WORKS.some(b => count(s, 'me', b)), craft:(s, n) => CRAFTS.some(g => n.stat.sold[g] > 0), people:(s, n) => n.pop >= B.STEP_POP, second:s => WORKS.filter(b => count(s, 'me', b)).length > 1 };
+const stepOf = s => s.me.capital && s.me.era === 1 ? B.STEPS[s.me.step]?.[0] : undefined;
+function steps(s) { let q, gift = 0; while ((q = stepOf(s)) && STEP[q](s, s.me)) { gift += B.STEPS[s.me.step][1]; s.me.step++; } if (gift) { for (const w of all(s)) s[w].gold += gift; s.me.stepGift = gift; /* المنافسين ياخذون مثلها، فالصعوبة ما تتغير */ say(s, `خلصت مهمة، وهديتك ${gift} ذهب`); } return gift; }
 function tick(s) {
   if (!s.me.capital) return;
   s.t++;
   for (const w of all(s)) { produce(s, w); caravans(s, w); }
-  autoSell(s, 'me'); renewPacts(s);
+  autoSell(s, 'me'); steps(s); renewPacts(s);
   for (const g of B.GOODS) s.price[g] += Math.sign(1 - s.price[g]) * Math.min(B.RECOVER, Math.abs(1 - s.price[g]));
   s.rivals.forEach((r, i) => { if ((s.t + i) % Math.round(B.TYPE[s[r].type].every * B.LEVEL[s.level].slow) === 0) aiTurn(s, r); });
   if (s.t % 75 === 0) {
@@ -624,14 +632,15 @@ function unpack(text) { const s = JSON.parse(text.replaceAll('"ai"', '"r1"')), m
   s.pacts ??= {}; s.rivals ??= ['r1']; s.level ??= 'normal'; for (const [i, b, o] of s.map) { m[i].b = b; m[i].owner = o; } s.map = m;
   for (const w of all(s)) { const n = s[w]; if (w !== 'me') n.type ??= 'trader'; n.stat ??= { hunger:0, idle:0, offers:0, eraAt:0, sold:{} }; if (n.room === undefined) { n.room = B.START_POP + 4 * m.filter(c => c.owner === w && c.b === 'house').length; n.happy = 55; n.fx = {}; n.lost = []; } }   // لعبة محفوظة من المرحلة 1
   for (const g of B.GOODS) { s.price[g] ??= 1; for (const w of all(s)) s[w].store[g] ??= 0; }   // قبل المرحلة 4
-  for (const w of all(s)) { const n = s[w]; n.palace ??= 0; n.trust ??= {}; n.cars ??= []; n.khans ??= 0; n.ports ??= []; n.sci ??= []; n.lore ??= 0; n.debt ??= 0; n.upset ??= {}; n.cold ??= {}; n.sent ??= {}; n.heir ??= null; n.wed ??= {}; n.feud ??= {}; n.deeds ??= []; n.mate ??= null; n.first ??= null; n.pop = Math.round(n.pop); n.room = Math.round(n.room); for (const g in n.store) n.store[g] = Math.max(0, n.store[g]); }   // آخر سطر: يصلّح كسور السكان والمخزون السالب في الحفظ القديم
+  for (const w of all(s)) { const n = s[w]; n.palace ??= 0; n.trust ??= {}; n.cars ??= []; n.khans ??= 0; n.ports ??= []; n.sci ??= []; n.lore ??= 0; n.debt ??= 0; n.upset ??= {}; n.cold ??= {}; n.sent ??= {}; n.heir ??= null; n.wed ??= {}; n.feud ??= {}; n.deeds ??= []; n.mate ??= null; n.first ??= null; n.pop = Math.round(n.pop); n.room = Math.round(n.room); for (const g in n.store) n.store[g] = Math.max(0, n.store[g]); n.lost = (n.lost || []).filter(i => m[i].land !== 'sea'); }   // آخر سطر: (والرمل على خانة صارت بحر ينشال) يصلّح كسور السكان والمخزون السالب في الحفظ القديم
   s.firstEra3 ??= null;
   s.pactEnd ??= {}; for (const r in s.pacts) if (s.pacts[r] === 'me') s.me.sent[r] ??= s.t;   // عهد من قبل التحديث: ما نعرف رحلاته، فما نحسبه مهمل
+  s.me.step ??= B.STEPS.length;   // لعبة من قبل المهام: ما نرجّعه للبداية
   const me = s.me, h = me.heir; if (!me.tree) { me.tree = []; if (h?.gen > 2) me.tree.push({ type:me.type, name:B.TYPE[me.type]?.name, she:!!B.TYPE[me.type]?.she, era:1 }); if (h) me.tree.push({ ...h.prev, era:h.gen - 1, woe:h.woe }); }   // قبل شجرة العائلة
   if (me.era > 1 && !me.match && !me.mate) me.match = suitors(s);
   if (!s.titles) { s.titles = {}; if (s.winner) { s.titles.trade = s.winner; s.winner = null; } if (s.firstEra) s.titles.era = s.firstEra; }   // قبل الألقاب كان أول سيد تجارة ينهي اللعبة
   return s; }
 
-const api = { eraOf, sciCost, sciWhy, study, autoStudy, saving, fx, costOf, did, B, create, settle, build, canBuild, remove, sell, takeOffer, advance, eraMissing, eraNeed, ranking, why, holdNeed, autoSell, eraKeep, eraGoods, pactsOf, canWin, palaceCost, score, titleNeed, titlesOf, podium, bonus, wants, trip, seaPath, shore, rough, windLeft, send, sendWhy, autoSend, palace, later, all, nameOf, count, jobsOf, distances, tick, autoBuild, winShare, roadTo, wayTo, pack, unpack, EVENTS, eventCost, canPay, resolve, autoEvent, handover, payDebt, canBorrow, trouble, isShe, wed, wedWhy, wedCost, setRole, deed, pactSum, lookOf };
+const api = { stepOf, steps, eraOf, sciCost, sciWhy, study, autoStudy, saving, fx, costOf, did, B, create, settle, build, canBuild, remove, sell, takeOffer, advance, eraMissing, eraNeed, ranking, why, holdNeed, autoSell, eraKeep, eraGoods, pactsOf, canWin, palaceCost, score, titleNeed, titlesOf, podium, bonus, wants, trip, seaPath, shore, rough, windLeft, send, sendWhy, autoSend, palace, later, all, nameOf, count, jobsOf, distances, tick, autoBuild, winShare, roadTo, wayTo, pack, unpack, EVENTS, eventCost, canPay, resolve, autoEvent, handover, payDebt, canBorrow, trouble, isShe, wed, wedWhy, wedCost, setRole, deed, pactSum, lookOf };
 if (typeof module !== 'undefined') module.exports = api; else root.Game = api;
 })(this);
