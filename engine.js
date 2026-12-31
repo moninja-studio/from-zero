@@ -9,25 +9,27 @@ const B = {
   CAP: 40, AUTO_LOT: 3, AUTO_PRICE: 0.7, HOLD_LOSS: 2,   // HOLD_LOSS: كم ينزل عدّاد الفوز كل ثانية إذا راحت الصدارة
   BUILD: {
     road:     { name:'طريق', cost:5 },
-    farm:     { name:'نخل', cost:40, on:'oasis', out:'dates', rate:0.5, workers:2 },
-    pasture:  { name:'مرعى', cost:50, on:'grass', out:'wool', rate:0.35, workers:2 },
-    pit:      { name:'حفرة طين', cost:40, on:'clay', out:'clay', rate:0.45, workers:2 },
-    press:    { name:'معصرة دبس', cost:80, on:'sand', in:'dates', need:2.5, out:'syrup', rate:0.17, workers:3 },
-    loom:     { name:'معمل سجاد', cost:110, on:'sand', in:'wool', need:3, out:'sadu', rate:0.135, workers:3 },
-    kiln:     { name:'فرن فخار', cost:80, on:'sand', in:'clay', need:2, out:'pottery', rate:0.18, workers:3 },
-    house:    { name:'بيت', cost:30, on:'sand', pop:4 },
+    farm:     { name:'نخل', cost:40, on:'oasis', out:'dates', rate:0.5, workers:2, big:'مزرعة نخل كبيرة' },
+    pasture:  { name:'مرعى', cost:50, on:'grass', out:'wool', rate:0.35, workers:2, big:'مرعى كبير' },
+    pit:      { name:'حفرة طين', cost:40, on:'clay', out:'clay', rate:0.45, workers:2, big:'حفرة طين كبيرة' },
+    press:    { name:'معصرة دبس', cost:80, on:'sand', in:'dates', need:2.5, out:'syrup', rate:0.17, workers:3, big:'معصرة دبس كبيرة' },
+    loom:     { name:'معمل سجاد', cost:110, on:'sand', in:'wool', need:3, out:'sadu', rate:0.135, workers:3, big:'معمل سجاد كبير' },
+    kiln:     { name:'فرن فخار', cost:80, on:'sand', in:'clay', need:2, out:'pottery', rate:0.18, workers:3, big:'فرن فخار كبير' },
+    house:    { name:'بيت', cost:30, on:'sand', pop:4, big:'بيت كبير' },
     well:     { name:'بئر', cost:70, on:'sand' },    // النخل القريب ينتج أكثر ويتحمل الجفاف
     souq:     { name:'سوق', cost:150, on:'sand' },   // البيع ينزّل السعر أقل
     // عصر القوافل
     khan:     { name:'محطة قوافل', cost:250, on:'sand', workers:3, era:2 },     // كل خان يشغّل قافلة وحدة
     port:     { name:'ميناء', cost:200, shore:true, workers:3, era:2 },   // على الساحل. كل ميناء يشغّل سفينة وحدة
-    pearl:    { name:'بيت الغواصين', cost:260, shore:true, out:'pearl', rate:0.06, workers:4, era:2 },   // على الساحل. الغواصين يوقفون والبحر هايج
-    attar:    { name:'معمل العطور', cost:260, on:'sand', in:'incense', need:1, out:'perfume', rate:0.1, workers:4, era:2 },
+    pearl:    { name:'بيت الغواصين', cost:260, shore:true, out:'pearl', rate:0.06, workers:4, big:'بيت غواصين كبير', era:2 },   // على الساحل. الغواصين يوقفون والبحر هايج
+    attar:    { name:'معمل العطور', cost:260, on:'sand', in:'incense', need:1, out:'perfume', rate:0.1, workers:4, big:'معمل عطور كبير', era:2 },
     // عصر العلوم: الزجاج من رمل الصحراء، والورق من ليف النخل، وبيت الحكمة ياكل ورق ويطلّع علم
-    glass:    { name:'معمل زجاج', cost:900, on:'sand', out:'glass', rate:0.08, workers:5, era:3 },
-    paper:    { name:'معمل ورق', cost:700, on:'sand', in:'dates', need:2, out:'paper', rate:0.12, workers:4, era:3 },
-    wisdom:   { name:'بيت العلم', cost:1500, on:'sand', in:'paper', need:1, out:'lore', rate:0.05, workers:6, era:3 },
+    glass:    { name:'معمل زجاج', cost:900, on:'sand', out:'glass', rate:0.08, workers:5, big:'معمل زجاج كبير', era:3 },
+    paper:    { name:'معمل ورق', cost:700, on:'sand', in:'dates', need:2, out:'paper', rate:0.12, workers:4, big:'معمل ورق كبير', era:3 },
+    wisdom:   { name:'بيت العلم', cost:1500, on:'sand', in:'paper', need:1, out:'lore', rate:0.05, workers:6, big:'بيت علم كبير', era:3 },
   },
+  // الدمج: size مباني قريبة (near خانات، حتى لو بينها طريق) من نفس النوع تصير مبنى واحد كبير على خانة وحدة، بإنتاجها وعمالها وسكانها، وزيادة bonus
+  MERGE: { size:3, bonus:1.05, near:2 },
   // القافلة تحمل اللي تطلبه المدينة، وترجع بذهب ولبان. الأبعد يدفع أكثر، وبدون حراسة ممكن تنهب
   CAR: { load:12, every:90, base:1.5, far:0.02, incense:5, farIncense:0.12, wait:16, pace:0.9, guard:60, risk:0.3, want:['sadu','dates','pottery','wool','syrup'] },
   // السفينة بقافلتين: تشيل أكثر ورحلتها السالمة تنحسب بثنتين (trust)، بس رحلتها أطول والعاصفة تغرّق نص الحمولة. الرياح لها موسم: وقتين هادي ووقت هايج
@@ -166,8 +168,13 @@ const isShe = n => !!(n.heir || B.TYPE[n.type])?.she;
 // فهرس: وش يملك كل واحد، بدل ما ندوّر الخريطة كلها كل ثانية
 const INDEX = new WeakMap();
 function own(s, who) { let m = INDEX.get(s); if (!m) { m = {}; s.map.forEach((c, i) => { if (c.b) (m[c.owner] ??= new Set()).add(i); }); INDEX.set(s, m); } return m[who] ??= new Set(); }
-function put(s, i, b, who) { const c = s.map[i]; if (c.owner) own(s, c.owner).delete(i); c.b = b; c.owner = b ? who : null; if (b) own(s, who).add(i); }
-const count = (s, who, t) => { let k = 0; for (const i of own(s, who)) if (s.map[i].b === t) k++; return k; };
+function put(s, i, b, who) { const c = s.map[i]; if (c.owner) own(s, c.owner).delete(i); c.b = b; c.big = false; c.owner = b ? who : null; if (b) own(s, who).add(i); }
+const units = c => c.big ? B.MERGE.size : 1;   // المبنى الكبير ينحسب بثلاثة في كل شي
+const count = (s, who, t) => { let k = 0; for (const i of own(s, who)) if (s.map[i].b === t) k += units(s.map[i]); return k; };
+// مين يندمج مع هذا المبنى: أقرب اثنين من نفس نوعه. الأول هو الخانة اللي يبقى عليها الكبير (لازم يوصلها طريق)
+function mergeWith(s, who, i, net) { const c = s.map[i]; if (!c.b || c.owner !== who || c.big || !B.BUILD[c.b]?.big) return null; const M = B.MERGE, X = i % B.W, Y = Math.floor(i / B.W), F = []; for (let b = Math.max(0, Y - M.near); b <= Math.min(B.H - 1, Y + M.near); b++) for (let a = Math.max(0, X - M.near); a <= Math.min(B.W - 1, X + M.near); a++) { const j = b*B.W+a, o = s.map[j]; if (j !== i && o.b === c.b && o.owner === who && !o.big) F.push([Math.hypot(a - X, b - Y), j]); } const L = [i, ...F.sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, M.size - 1).map(q => q[1])]; if (L.length < B.MERGE.size) return null; net ??= distances(s, who); const at = L.find(j => net.has(j)) ?? i; return [at, ...L.filter(j => j !== at)]; }
+function merge(s, who, i, net) { const L = mergeWith(s, who, i, net); if (!L) return null; for (const j of L.slice(1)) put(s, j, null); s.map[L[0]].big = true; return L; }
+function autoMerge(s, who) { let net; for (const i of [...own(s, who)]) { const c = s.map[i]; if (c.b && !c.big && B.BUILD[c.b]?.big) merge(s, who, i, net ??= distances(s, who)); } }
 
 function create(seed, rivals = 4, level = 'normal') {
   const s = { level, seed: seed >>> 0 || 1, t:0, me:nation(), rivals:Array.from({ length:rivals }, (_, i) => 'r' + (i+1)), price:Object.fromEntries(B.GOODS.map(g => [g,1])),
@@ -254,8 +261,8 @@ function build(s, who, type, x, y) {
 }
 function remove(s, x, y) {
   const c = at(s, x, y); if (c.owner !== 'me' || c.b === 'capital' || !c.b) return false;
-  if (B.BUILD[c.b].pop) { s.me.room -= B.BUILD[c.b].pop; s.me.pop = Math.min(s.me.pop, s.me.room); }
-  s.me.gold += Math.floor(costOf(s.me, c.b) / 2); put(s, y*B.W+x, null); return true;
+  if (B.BUILD[c.b].pop) { s.me.room -= B.BUILD[c.b].pop * units(c); s.me.pop = Math.min(s.me.pop, s.me.room); }
+  s.me.gold += Math.floor(costOf(s.me, c.b) * units(c) / 2); put(s, y*B.W+x, null); return true;
 }
 
 const bonus = (s, who) => fx(s[who], 'sell') * (s[who].gift ? B.GIFT : 1) * (s[who].fx.visit > s.t ? 1.25 : 1) * (B.REGION[s[who].region].trade || 1) * (1 + B.PALACE_TRADE * Math.min(3, s[who].palace) + B.PALACE_MORE * Math.max(0, s[who].palace - 3));
@@ -457,15 +464,15 @@ function produce(s, who) {
   const eat = n.store.dates < B.FOOD_KEEP, cells = [...d.entries()].sort((a, b) => eat && (s.map[b[0]].b === 'farm') - (s.map[a[0]].b === 'farm') || (n.first ? (s.map[b[0]].b === n.first) - (s.map[a[0]].b === n.first) : 0) || a[1] - b[1]);   // التمر قليل؟ النخل ياخذ عماله أول، وبعده النوع اللي اختاره اللاعب (first)
   for (const [i, dist] of cells) {
     const def = B.BUILD[s.map[i].b]; if (!def?.workers) continue;
-    if (free < def.workers) { n.state[i] = 'workers'; continue; }
+    const k = Math.min(units(s.map[i]), Math.floor(free / def.workers)), big = s.map[i].big; if (!k) { n.state[i] = 'workers'; continue; }   // الكبير ناقصه عمال؟ يشتغل باللي عنده
     if (!def.out) { free -= def.workers; s.map[i].b === 'port' ? n.ports.push(i) : n.khans++; continue; }
     if (s.map[i].b === 'pearl' && rough(s.t)) { n.state[i] = 'sea'; continue; }
-    let q = def.rate * (good[s.map[i].b] || 1) * pact(s.map[i].b) * (def.in ? craft : def.on === 'oasis' || def.on === 'grass' ? field : 1) * boost(i) * eff * Math.max(B.MIN_EFF, 1 - B.DIST_LOSS * (dist - 1));
+    let q = def.rate * k * (big ? B.MERGE.bonus : 1) * (good[s.map[i].b] || 1) * pact(s.map[i].b) * (def.in ? craft : def.on === 'oasis' || def.on === 'grass' ? field : 1) * boost(i) * eff * Math.max(B.MIN_EFF, 1 - B.DIST_LOSS * (dist - 1));
     q = Math.min(q, def.out === 'lore' ? q : B.CAP - n.store[def.out]);
     if (q <= 0) { n.state[i] = 'full'; continue; }
     if (def.in) q = Math.min(q, Math.max(0, n.store[def.in] - (def.in === 'dates' ? Math.min(B.FOOD_KEEP, meal * B.FOOD_KEEP) : 0)) / def.need);   // أكل الناس قبل الورش
     if (q <= 0.001) { n.state[i] = 'input'; continue; }
-    free -= def.workers;
+    free -= def.workers * k; if (k < units(s.map[i])) n.state[i] = 'workers';
     if (def.out === 'pearl' && Math.floor(n.store.pearl + q) > Math.floor(n.store.pearl) && rng(s) < B.DANA.odds) { const v = Math.round(B.DANA.gold * bonus(s, who)); n.gold += v; n.trade += v; n.stat.dana = (n.stat.dana || 0) + 1; n.stat.danaAt = i; if (who === 'me') say(s, `الغواصين لقوا لؤلؤة كبيرة نادرة! +${v} ذهب`); }
     if (def.out === 'lore') n.lore += q; else n.store[def.out] += q; if (def.in) n.store[def.in] = Math.max(0, n.store[def.in] - q * def.need);
   }
@@ -505,10 +512,10 @@ const GROW = [['farm',2],['well',1],['loom',1],['kiln',1],['press',1],['pasture'
 const ERA2 = [['khan',1],['attar',1],['khan',2],['khan',3]], ERA2_SEA = [['khan',1],['port',1],['attar',1],['pearl',1],['khan',2],['port',2]];
 const ERA3 = [['paper',1],['wisdom',1],['glass',1],['paper',2],['glass',2],['glass',3]];
 const PLAN = [['farm',2],['pit',1],['pasture',1],['kiln',1],['loom',1],['press',1],['well',1],['farm',3],['pasture',2],['souq',1],['pit',2]];
-const jobsOf = (s, who) => { let k = 0; for (const i of own(s, who)) k += B.BUILD[s.map[i].b]?.workers || 0; return k; };
+const jobsOf = (s, who) => { let k = 0; for (const i of own(s, who)) k += (B.BUILD[s.map[i].b]?.workers || 0) * units(s.map[i]); return k; };
 function autoBuild(s, who, type = B.TYPE[s[who].type]) {
   const n = s[who], have = t => count(s, who, t), jobs = jobsOf(s, who);
-  n.lost = n.lost.filter(i => !s.map[i].b);          // يرجع الطرق اللي طمرتها العاصفة
+  autoMerge(s, who); n.lost = n.lost.filter(i => !s.map[i].b);          // يرجع الطرق اللي طمرتها العاصفة
   for (const i of n.lost) if (!build(s, who, 'road', i % B.W, Math.floor(i / B.W))) return true;
   if (jobs > n.room) return autoPlace(s, who, 'house');
   if (n.store.dates < B.FARM_LOW && have('farm') && !(n.fx.drought > s.t) && have('farm') < Math.ceil(n.pop / B.FARM_POP) && autoPlace(s, who, 'farm')) return true;   // التمر قرّب يخلص؟ النخل قبل أي شي
@@ -681,9 +688,9 @@ function pathTo(s, who, x, y, clean, hub) {
   return null;
 }
 // الحفظ: المباني فقط، والأرض ثابتة
-const pack = s => JSON.stringify({ ...s, map: s.map.flatMap((c, i) => c.b ? [[i, c.b, c.owner]] : []) });
+const pack = s => JSON.stringify({ ...s, map: s.map.flatMap((c, i) => c.b ? [c.big ? [i, c.b, c.owner, 1] : [i, c.b, c.owner]] : []) });
 function unpack(text) { const s = JSON.parse(text.replaceAll('"ai"', '"r1"')), m = makeMap();   // قبل المرحلة 3 كان المنافس واحد اسمه ai
-  s.pacts ??= {}; s.rivals ??= ['r1']; s.level ??= 'normal'; for (const [i, b, o] of s.map) { m[i].b = b; m[i].owner = o; } s.map = m;
+  s.pacts ??= {}; s.rivals ??= ['r1']; s.level ??= 'normal'; for (const [i, b, o, g] of s.map) { m[i].b = b; m[i].owner = o; m[i].big = !!g; } s.map = m;
   for (const w of all(s)) { const n = s[w]; if (w !== 'me') n.type ??= 'trader'; n.stat ??= { hunger:0, idle:0, offers:0, eraAt:0, sold:{} }; if (n.room === undefined) { n.room = B.START_POP + 4 * m.filter(c => c.owner === w && c.b === 'house').length; n.happy = 55; n.fx = {}; n.lost = []; } }   // لعبة محفوظة من المرحلة 1
   for (const g of B.GOODS) { s.price[g] ??= 1; for (const w of all(s)) s[w].store[g] ??= 0; }   // قبل المرحلة 4
   for (const w of all(s)) { const n = s[w]; n.palace ??= 0; n.trust ??= {}; n.crew ??= {}; n.cars ??= []; n.khans ??= 0; n.ports ??= []; n.sci ??= []; n.lore ??= 0; n.debt ??= 0; n.upset ??= {}; n.cold ??= {}; n.sent ??= {}; n.heir ??= null; n.wed ??= {}; n.feud ??= {}; n.deeds ??= []; n.mate ??= null; n.first ??= null; n.pop = Math.round(n.pop); n.room = Math.round(n.room); for (const g in n.store) n.store[g] = Math.max(0, n.store[g]); n.lost = (n.lost || []).filter(i => m[i].land !== 'sea'); }   // آخر سطر: (والرمل على خانة صارت بحر ينشال) يصلّح كسور السكان والمخزون السالب في الحفظ القديم
@@ -695,6 +702,6 @@ function unpack(text) { const s = JSON.parse(text.replaceAll('"ai"', '"r1"')), m
   if (!s.titles) { s.titles = {}; if (s.winner) { s.titles.trade = s.winner; s.winner = null; } if (s.firstEra) s.titles.era = s.firstEra; }   // قبل الألقاب كان أول سيد تجارة ينهي اللعبة
   return s; }
 
-const api = { hire, crewAt, tripWorth, offerPay, rivalMove, MOVES, stepOf, steps, eraOf, sciCost, sciWhy, study, autoStudy, saving, fx, costOf, did, B, create, settle, build, canBuild, remove, sell, takeOffer, advance, eraMissing, eraNeed, ranking, why, holdNeed, autoSell, eraKeep, eraGoods, pactsOf, canWin, palaceCost, score, titleNeed, titlesOf, podium, bonus, wants, trip, seaPath, shore, rough, windLeft, send, sendWhy, autoSend, palace, later, all, nameOf, count, jobsOf, distances, tick, autoBuild, winShare, roadTo, wayTo, pack, unpack, EVENTS, eventCost, canPay, resolve, autoEvent, handover, payDebt, canBorrow, trouble, isShe, wed, wedWhy, wedCost, setRole, deed, pactSum, lookOf };
+const api = { units, mergeWith, merge, autoMerge, hire, crewAt, tripWorth, offerPay, rivalMove, MOVES, stepOf, steps, eraOf, sciCost, sciWhy, study, autoStudy, saving, fx, costOf, did, B, create, settle, build, canBuild, remove, sell, takeOffer, advance, eraMissing, eraNeed, ranking, why, holdNeed, autoSell, eraKeep, eraGoods, pactsOf, canWin, palaceCost, score, titleNeed, titlesOf, podium, bonus, wants, trip, seaPath, shore, rough, windLeft, send, sendWhy, autoSend, palace, later, all, nameOf, count, jobsOf, distances, tick, autoBuild, winShare, roadTo, wayTo, pack, unpack, EVENTS, eventCost, canPay, resolve, autoEvent, handover, payDebt, canBorrow, trouble, isShe, wed, wedWhy, wedCost, setRole, deed, pactSum, lookOf };
 if (typeof module !== 'undefined') module.exports = api; else root.Game = api;
 })(this);
