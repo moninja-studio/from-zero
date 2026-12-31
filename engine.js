@@ -72,6 +72,19 @@ const B = {
   FARM_LOW: 12, FARM_POP: 6,   // إذا نزل التمر عن هذا، المنافس يبني نخل لحد نخلة لكل كذا ساكن
   AI_GROW: 6, AI_LATE: 1200, TITLE_GOLD: 100, JOY: 75, TITLE_EASE: { after:5400, every:60, by:0.01, min:0.3 },   // هدية كل لقب، والرضا اللي ينحسب للقب «محبوب الناس»
   // الألقاب: كل لقب ياخذه أول من يوصل للرقم، وما ينتقل. إذا خلصت كلها يفوز صاحب أكثر ألقاب
+  // التحديات: كل واحد لعبة قصيرة لحالها. at: ثواني 3 نجوم ثم نجمتين، وend آخر وقت (نجمة). dear: سعر البناء
+  TRIAL: {
+    save:   { who:'latifa',  name:'حصالة لطيفة',   text:'اجمع 1500 ذهب عندك بنفس الوقت', region:'nile', type:'trader', level:'normal', need:1500, at:[540, 690], end:900 },
+    trips:  { who:'latifa',  name:'قوافل لطيفة',   text:'خل 8 قوافل أو سفن ترجع سالمة', region:'coast', type:'trader', level:'normal', era:2, gold:900, need:8, at:[620, 780], end:1080 },
+    tidy:   { who:'majed',   name:'مدينة مرتبة',   text:'ادمج مبانيك لين يصير عندك 4 مباني كبيرة', region:'iraq', type:'builder', level:'normal', need:4, at:[430, 640], end:1000 },
+    dear:   { who:'majed',   name:'البناء الغالي', text:'سعر البناء أغلى بالنص. وصّل سكانك 40', region:'najd', type:'builder', level:'normal', dear:1.5, need:40, at:[530, 750], end:1080 },
+    happy:  { who:'noura',   name:'الناس مبسوطة',  text:'خل رضا الناس 75 أو أكثر 4 دقايق', region:'yemen', type:'kind', level:'normal', joy:75, need:240, at:[500, 620], end:900 },
+    word:   { who:'noura',   name:'كلمتك وعد',     text:'سلّم 5 طلبيات قبل ما يخطفونها المنافسين', region:'sham', type:'kind', level:'normal', need:5, at:[580, 780], end:1080 },
+    first:  { who:'jawhara', name:'قبل الكل',      text:'ادخل عصر القوافل قبل كل المنافسين', region:'iraq', type:'trader', level:'normal', hard:true, need:1, at:[490, 600], end:1500 },
+    market: { who:'jawhara', name:'ملكة السوق',    text:'خل حصتك من السوق 33٪ أو أكثر', region:'najd', type:'trader', level:'normal', from:240, need:33, at:[360, 660], end:1080 },
+  },
+  // الكؤوس: بعد ما تخلص الألقاب، سباق كل كم دقيقة بينك وبين المنافسين. lead: كل كأس معك يصعّب الجاي
+  CUP: { rest:60, long:300, gift:500, lead:0.1, kinds:{ sell:{ name:'كأس البيع', text:'بع أكثر من الكل', unit:'ذهب' }, cars:{ name:'كأس القوافل', text:'رجّع قوافل وسفن أكثر من الكل', unit:'رحلة' }, pop:{ name:'كأس السكان', text:'زد سكانك أكثر من الكل', unit:'ساكن' }, gold:{ name:'كأس الذهب', text:'زد ذهبك أكثر من الكل', unit:'ذهب' } } },
   TITLES: {
     era:     { name:'رائد القوافل',  text:'أول من يدخل عصر القوافل', need:1 },
     era3:    { name:'رائد العلوم',   text:'أول من يدخل عصر العلوم', need:1 },
@@ -189,7 +202,7 @@ const say = (s, text) => { s.news.unshift(text); s.news.length = Math.min(s.news
 // تبدا من منطقة، والمنافسين ياخذون الباقي بطبائع مختلفة
 // ميزة الشخصية وسلبيتها. اللي بدون شخصية (لعبة محفوظة قديمة) ما يتغير عليه شي
 const fx = (n, k, none = 1) => { let v = (n.heir ? n.heir.fx : B.TYPE[n.type]?.fx)?.[k] ?? none; const m = n.mate && mateFx(n.mate)[k]; if (m !== undefined && m !== null) v = none ? v * m : v + m; for (const id of n.sci || []) { const q = B.SCI[id][k]; if (q !== undefined) v = none ? v * q : v + q; } return v; };   // ومعها العلوم اللي اكتشفها
-const costOf = (n, t) => Math.round(B.BUILD[t].cost * fx(n, 'build') * (B.REGION[n.region]?.cost?.[t] || 1));
+const costOf = (n, t) => Math.round(B.BUILD[t].cost * (n.dear || 1) * fx(n, 'build') * (B.REGION[n.region]?.cost?.[t] || 1));
 // فعل الشخصية: خطف أو خطفت
 const did = (s, who, verb) => verb + (isShe(s[who]) ? 'ت' : '');
 function settle(s, who, region, type) {
@@ -386,6 +399,18 @@ const podium = s => all(s).map(who => ({ who, n:titlesOf(s, who).length })).sort
 function award(s) { for (const w of all(s)) if (s[w].era > 1 && s[w].happy >= B.JOY) s[w].stat.joy = (s[w].stat.joy || 0) + 1;
   for (const id in B.TITLES) { if (s.titles[id]) continue; const top = all(s).map(w => [score(s, w, id) / titleNeed(s, id, w), w]).sort((a, b) => b[0] - a[0])[0]; if (top[0] >= 1) grant(s, id, top[1]); }
   if (!s.winner && Object.keys(B.TITLES).every(id => s.titles[id])) { s.winner = podium(s)[0].who; say(s, s.winner === 'me' ? 'خلصت الألقاب وأنت صاحب أكثرها. فزت!' : `خلصت الألقاب، و${nameOf(s, s.winner)} صاحب أكثرها`); } }
+
+// التحديات. نفس اللعبة ونفس المنافسين، بس هدف واحد ووقت
+function startTrial(id, seed) { const T = B.TRIAL[id], s = create(seed, 4, T.level), n = s.me; settle(s, 'me', T.region, T.type); n.step = B.STEPS.length; if (T.era) { n.era = T.era; n.gold = T.gold; } if (T.dear) n.dear = T.dear; s.trial = { id, joy:0, end:null, stars:0 }; return s; }
+const TRIED = { save:(s, n) => n.gold, trips:(s, n) => (n.stat.land || 0) + (n.stat.sea || 0), tidy:s => [...own(s, 'me')].filter(i => s.map[i].big).length, dear:(s, n) => n.pop, happy:s => s.trial.joy, word:(s, n) => n.stat.offers, first:s => +(s.firstEra === 'me'), market:s => s.t < B.TRIAL.market.from ? 0 : ranking(s).find(q => q.who === 'me').share * 100 };
+const trialNow = s => Math.min(B.TRIAL[s.trial.id].need, TRIED[s.trial.id](s, s.me)), trialStars = s => { const T = B.TRIAL[s.trial.id]; return s.t <= T.at[0] ? 3 : s.t <= T.at[1] ? 2 : s.t <= T.end ? 1 : 0; };
+function tryOut(s) { const Q = s.trial; if (!Q || Q.end) return; const T = B.TRIAL[Q.id]; if (T.joy && s.me.happy >= T.joy) Q.joy++; if (trialNow(s) >= T.need) { Q.stars = trialStars(s); Q.end = s.t; } if (!Q.end && (s.t >= T.end || Q.id === 'first' && s.firstEra)) Q.end = s.t; }
+// الكؤوس
+const CUPPED = { sell:n => Object.values(n.stat.sold).reduce((a, b) => a + b, 0), cars:n => (n.stat.land || 0) + (n.stat.sea || 0), pop:n => n.pop, gold:n => n.gold };
+const cupRaw = (s, who) => Math.max(0, CUPPED[s.cup.id](s[who]) - s.cup.base[who]), cupNow = (s, who) => cupRaw(s, who) / (1 + (s.cups[who] || 0) * B.CUP.lead), cupRank = s => all(s).map(who => ({ who, n:cupNow(s, who) })).sort((a, b) => b.n - a.n);
+function cupTick(s) { if (!s.winner || s.trial) return; const C = B.CUP, K = Object.keys(C.kinds); s.cups ??= {}; s.cupAt ??= s.t + C.rest;
+  if (s.cup && s.t >= s.cup.until) { const [a] = cupRank(s), id = s.cup.id, who = a.n > 0 ? a.who : null; if (who) { s.cups[who] = (s.cups[who] || 0) + 1; s[who].gold += C.gift; } s.lastCup = { id, who, t:s.t }; s.cup = null; s.cupAt = s.t + C.rest; say(s, who ? `${nameOf(s, who)} ${who === 'me' ? 'كسبت' : did(s, who, 'كسب')} ${C.kinds[id].name}! +${C.gift} ذهب` : `${C.kinds[id].name}: ما كسبه أحد`); }
+  if (!s.cup && s.t >= s.cupAt) { const L = K.filter(k => k !== s.lastCup?.id), id = L[Math.floor(rng(s) * L.length)]; s.cup = { id, base:Object.fromEntries(all(s).map(w => [w, CUPPED[id](s[w])])), until:s.t + C.long }; say(s, `${C.kinds[id].name}: ${C.kinds[id].text}`); } }
 
 // العهد له مدة، وبعدها المدينة تختار من جديد والكل يبدا من الصفر معها
 function renewPacts(s) { for (const r of Object.keys(s.pacts)) { s.pactEnd[r] ??= s.t + B.PACT.last; if (s.t < s.pactEnd[r]) continue; const who = s.pacts[r]; if (who === 'me' && (s.me.sent[r] ?? -1) < (s.me.wed[r] ?? s.pactEnd[r] - B.PACT.last)) { s.me.cold[r] = B.HEIR.UPSET.trips; say(s, `${B.REGION[r].name} زعلت: ما أرسلت لها شي طول الاتفاق`); } delete s.pacts[r]; delete s.pactEnd[r]; delete s.me.wed[r]; for (const w of all(s)) s[w].trust[r] = 0; say(s, `انتهى ${who === 'me' ? 'اتفاقك' : 'اتفاق ' + nameOf(s, who)} مع ${B.REGION[r].name}. أول من يوصّل لها ياخذه`); } }
@@ -651,7 +676,7 @@ function tick(s) {
     s.hold[who] = ok ? (s.hold[who] || 0) + 1 : Math.max(0, (s.hold[who] || 0) - B.HOLD_LOSS);
     if (s.hold[who] >= holdNeed(s)) { grant(s, 'trade', who); s.hold = {}; break; }
   }
-  award(s); for (const w of all(s)) s[w].happy = Math.max(0, Math.min(100, s[w].happy));
+  award(s); tryOut(s); cupTick(s); for (const w of all(s)) s[w].happy = Math.max(0, Math.min(100, s[w].happy));
 }
 
 function ranking(s) { const total = all(s).reduce((a, w) => a + s[w].trade, 0); return all(s).map(who => ({ who, share: total > 1 ? s[who].trade / total : 1 / all(s).length })).sort((a, b) => b.share - a.share); }
@@ -702,6 +727,6 @@ function unpack(text) { const s = JSON.parse(text.replaceAll('"ai"', '"r1"')), m
   if (!s.titles) { s.titles = {}; if (s.winner) { s.titles.trade = s.winner; s.winner = null; } if (s.firstEra) s.titles.era = s.firstEra; }   // قبل الألقاب كان أول سيد تجارة ينهي اللعبة
   return s; }
 
-const api = { units, mergeWith, merge, autoMerge, hire, crewAt, tripWorth, offerPay, rivalMove, MOVES, stepOf, steps, eraOf, sciCost, sciWhy, study, autoStudy, saving, fx, costOf, did, B, create, settle, build, canBuild, remove, sell, takeOffer, advance, eraMissing, eraNeed, ranking, why, holdNeed, autoSell, eraKeep, eraGoods, pactsOf, canWin, palaceCost, score, titleNeed, titlesOf, podium, bonus, wants, trip, seaPath, shore, rough, windLeft, send, sendWhy, autoSend, palace, later, all, nameOf, count, jobsOf, distances, tick, autoBuild, winShare, roadTo, wayTo, pack, unpack, EVENTS, eventCost, canPay, resolve, autoEvent, handover, payDebt, canBorrow, trouble, isShe, wed, wedWhy, wedCost, setRole, deed, pactSum, lookOf };
+const api = { startTrial, trialNow, trialStars, cupRaw, cupNow, cupRank, units, mergeWith, merge, autoMerge, hire, crewAt, tripWorth, offerPay, rivalMove, MOVES, stepOf, steps, eraOf, sciCost, sciWhy, study, autoStudy, saving, fx, costOf, did, B, create, settle, build, canBuild, remove, sell, takeOffer, advance, eraMissing, eraNeed, ranking, why, holdNeed, autoSell, eraKeep, eraGoods, pactsOf, canWin, palaceCost, score, titleNeed, titlesOf, podium, bonus, wants, trip, seaPath, shore, rough, windLeft, send, sendWhy, autoSend, palace, later, all, nameOf, count, jobsOf, distances, tick, autoBuild, winShare, roadTo, wayTo, pack, unpack, EVENTS, eventCost, canPay, resolve, autoEvent, handover, payDebt, canBorrow, trouble, isShe, wed, wedWhy, wedCost, setRole, deed, pactSum, lookOf };
 if (typeof module !== 'undefined') module.exports = api; else root.Game = api;
 })(this);
