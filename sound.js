@@ -6,6 +6,7 @@ const SND = (() => {
   const safe = f => (...a) => { try { return f(...a); } catch {} };
   const BUILT = { road:'road', farm:'soil', pasture:'soil', pit:'soil', house:'clay', kiln:'clay', well:'well' }, BAD = ['drought','storm','locust','sick','thief','fire','flood'], VARY = { road:3, sale:3 };   // غيرها خشب
   let on = true; try { on = localStorage.getItem(KEY) !== '0'; } catch {}
+  const LEVEL = { music:[0, .4, 1], fx:[0, .4, 1] }, want = { music:2, fx:2 }, knob = {}, loud = () => on && !!(want.music || want.fx);   // الإعدادات: 0 مقفل، 1 واطي، 2 عالي
   let x = null, master, duckG, musicG, wokeAt = 0, lastAny = -1e9, played = false;
   const buf = {}, busy = {}, last = {}, turn = {}, voices = [], heard = [];
 
@@ -14,7 +15,7 @@ const SND = (() => {
     x = new Ctx();   // كل الملفات تنفك على تردد الجهاز نفسه: تحويل التردد وقت التشغيل يخشّن الصوت
     const gain = (v, to) => { const g = x.createGain(); g.gain.value = v; g.connect(to); return g; }, lim = x.createDynamicsCompressor();
     lim.threshold.value = -4; lim.knee.value = 3; lim.ratio.value = 14; lim.attack.value = .003; lim.release.value = .25;   // للزحمة بس، ما يلمس الصوت العادي
-    lim.connect(gain(.85, x.destination)); master = gain(1, lim); duckG = gain(1, master); musicG = gain(1, duckG);
+    lim.connect(gain(.85, x.destination)); master = gain(1, lim); duckG = gain(1, master); knob.fx = gain(LEVEL.fx[want.fx], master); knob.music = gain(LEVEL.music[want.music], duckG); musicG = gain(1, knob.music);
     loadAll(); accents();
   }
   function load(n) { // يفك ملف واحد. الصفحة المعزولة تمنع fetch، فنفك base64 هنا
@@ -35,7 +36,7 @@ const SND = (() => {
     const n = VARY[name] ? name + (turn[name] = (turn[name] || 0) % VARY[name] + 1) : name; if (n !== first || VARY[name]) rate *= .96 + Math.random()*.08;
     const go = safe(() => {
       if (voices.length >= MAX) { let k = 0; for (let i = 1; i < voices.length; i++) if (voices[i].prio < voices[k].prio) k = i; if (voices[k].prio > prio) return; voices[k].src.stop(); voices.splice(k, 1); }
-      const src = x.createBufferSource(), g = x.createGain(), v = { src, g, prio, name }; src.buffer = buf[n]; src.playbackRate.value = rate; g.gain.value = vol; src.connect(g); g.connect(master);
+      const src = x.createBufferSource(), g = x.createGain(), v = { src, g, prio, name }; src.buffer = buf[n]; src.playbackRate.value = rate; g.gain.value = vol; src.connect(g); g.connect(knob.fx);
       src.onended = () => { const i = voices.indexOf(v); if (i >= 0) voices.splice(i, 1); g.disconnect(); }; src.start(x.currentTime + wait, buf[n].skip + skip); voices.push(v);
       heard.push(name); if (heard.length > 60) heard.shift(); if (duck) { const c = x.currentTime; duckG.gain.cancelScheduledValues(c); duckG.gain.setTargetAtTime(.3, c, .05); duckG.gain.setTargetAtTime(1, c + duck, .5); }
     });
@@ -96,8 +97,11 @@ const SND = (() => {
   for (const e of ['pointerup','touchend','click','keydown']) addEventListener(e, wake, { capture:true, passive:true });      // تبقى دايم: آيفون يوقف الصوت بعد مكالمة وما يرجع إلا بلمسة
   document.addEventListener('visibilitychange', () => document.hidden ? sleep() : x && wake()); addEventListener('pagehide', sleep);
   addEventListener('click', () => { played = false; }, true); addEventListener('click', e => { if (!played && e.target.closest?.('button')) play('tap'); });   // زر ما له صوت خاص
-  const btn = document.getElementById('snd'), paint = () => { btn.classList.toggle('off', !on); btn.setAttribute('aria-pressed', on); btn.setAttribute('aria-label', on ? 'الصوت شغّال، اضغط للكتم' : 'الصوت مكتوم، اضغط للتشغيل'); };
+  const btn = document.getElementById('snd'), paint = () => { btn.classList.toggle('off', !loud()); btn.setAttribute('aria-pressed', loud()); btn.setAttribute('aria-label', loud() ? 'الصوت شغّال، اضغط للكتم' : 'الصوت مكتوم، اضغط للتشغيل'); };
   if (!Ctx) btn.hidden = true; paint();
-  btn.addEventListener('click', safe(() => { on = !on; paint(); try { localStorage.setItem(KEY, on ? '1' : '0'); } catch {} if (on) { wake(); master.gain.setTargetAtTime(1, x.currentTime, .03); } else if (x) { played = true; master.gain.setTargetAtTime(0, x.currentTime, .03); setTimeout(() => { if (!on) sleep(); }, 250); } }));
-  return { wake, play, stop, built, refuse, watch, heard, state: () => ({ on, ctx:x?.state, scene, music:lane.music.n, playing:!!lane.music.src, voices:voices.length, loaded:Object.keys(buf).length }) };
+  const turn1 = (k, v) => { want[k] = v; if (x) knob[k].gain.setTargetAtTime(LEVEL[k][v], x.currentTime, .05); }, flip = safe(to => { on = to; paint(); try { localStorage.setItem(KEY, on ? '1' : '0'); } catch {} if (on) { wake(); master.gain.setTargetAtTime(1, x.currentTime, .03); } else if (x) { played = true; master.gain.setTargetAtTime(0, x.currentTime, .03); setTimeout(() => { if (!on) sleep(); }, 250); } });
+  // الكل مكتوم واختار صوت واحد؟ يشتغل هو بس، والثاني يبقى مقفل مثل ما يشوفه اللاعب
+  const set = (k, v) => { if (!on && v) { turn1(k === 'fx' ? 'music' : 'fx', 0); turn1(k, v); flip(true); } else turn1(k, v); paint(); }, init = L => { for (const k in want) turn1(k, L[k]); paint(); };
+  btn.addEventListener('click', () => { const to = !loud(); if (to && !want.music && !want.fx) for (const k in want) turn1(k, 2); flip(to); dispatchEvent(new Event('sound')); });
+  return { set, init, levels: () => ({ ...want }), shown: k => on ? want[k] : 0, gains: () => x && ({ music:+knob.music.gain.value.toFixed(2), fx:+knob.fx.gain.value.toFixed(2) }), wake, play, stop, built, refuse, watch, heard, state: () => ({ on, ctx:x?.state, scene, music:lane.music.n, playing:!!lane.music.src, voices:voices.length, loaded:Object.keys(buf).length }) };
 })();
